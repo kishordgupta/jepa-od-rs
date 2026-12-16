@@ -1,6 +1,8 @@
 # jepa-od-rs
 
 [![CI](https://github.com/kishordgupta/jepa-od-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kishordgupta/jepa-od-rs/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/jepa-od-rs.svg)](https://crates.io/crates/jepa-od-rs)
+[![docs.rs](https://img.shields.io/docsrs/jepa-od-rs?label=docs.rs)](https://docs.rs/jepa-od-rs)
 [![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-orange.svg)](Cargo.toml)
 [![License: BSD-2-Clause](https://img.shields.io/badge/license-BSD--2--Clause-blue.svg)](LICENSE)
 
@@ -23,17 +25,17 @@ All three implement the `Detector` trait of [pyod-rs](https://crates.io/crates/p
 
 ## Install
 
-The crate is not on crates.io yet. As a library:
+As a library:
 
 ```toml
 [dependencies]
-jepa-od-rs = { git = "https://github.com/kishordgupta/jepa-od-rs" }
+jepa-od-rs = "0.1"
 ```
 
 As a command-line program:
 
 ```bash
-cargo install --git https://github.com/kishordgupta/jepa-od-rs --features cli
+cargo install jepa-od-rs --features cli
 ```
 
 It needs Rust 1.95 or later and nothing else.

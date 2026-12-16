@@ -9,6 +9,7 @@ authors:
   - family-names: Gupta
     given-names: Kishor Datta
 version: 0.1.0
+date-released: "2026-12-15"
 license: BSD-2-Clause
 url: "https://github.com/kishordgupta/jepa-od-rs"
 repository-code: "https://github.com/kishordgupta/jepa-od-rs"
