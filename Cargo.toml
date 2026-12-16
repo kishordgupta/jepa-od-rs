@@ -1,0 +1,73 @@
+[package]
+name = "jepa-od-rs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+description = "Outlier and anomaly detection with Joint-Embedding Predictive Architectures (JEPA) for time series and tabular data: a port of jepa-od"
+license = "BSD-2-Clause"
+repository = "https://github.com/kishordgupta/jepa-od-rs"
+documentation = "https://docs.rs/jepa-od-rs"
+readme = "README.md"
+keywords = ["anomaly-detection", "outlier-detection", "time-series", "jepa", "self-supervised"]
+categories = ["science", "algorithms", "command-line-utilities"]
+# the library and its tests, nothing of the repository's tooling
+include = [
+    "/src",
+    "/tests",
+    "/examples",
+    "/Cargo.toml",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+]
+
+[lib]
+name = "jepa_od_rs"
+
+[[bin]]
+name = "jepa-od"
+path = "src/bin/jepa-od.rs"
+required-features = ["cli"]
+
+[features]
+default = []
+# The command-line program `jepa-od`.
+cli = ["dep:clap", "dep:csv"]
+
+[dependencies]
+# exact: burn changes its API in minor versions, and its arithmetic is part of
+# what the stored reference scores of the tests pin down
+burn = { version = "=0.22.1", default-features = false, features = ["std", "autodiff", "flex", "simd", "rayon"] }
+clap = { version = "4.5", features = ["derive"], optional = true }
+csv = { version = "1.3", optional = true }
+pyod-rs = "0.1"
+rayon = "1.10"
+safetensors = "0.8"
+serde = { version = "1.0.200", features = ["derive"] }
+# float_roundtrip: a stored detector gives the scores that it gave before
+serde_json = { version = "1.0.100", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+tempfile = "3.10"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+
+# the detectors are numeric code: unoptimised tests take minutes
+[profile.test]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[package.metadata.docs.rs]
+features = ["cli"]

@@ -1,0 +1,39 @@
+name: Bug report
+description: Something crashes, returns an error it should not, or gives wrong results
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest program (or command line) and data that show the problem.
+      render: rust
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: jepa-od-rs version or commit
+    validations:
+      required: true
+  - type: input
+    id: rust
+    attributes:
+      label: Rust version and platform
+      description: Output of `rustc -Vv`.
+    validations:
+      required: true
+  - type: textarea
+    id: python
+    attributes:
+      label: Comparison with the Python package
+      description: >-
+        If the scores differ from those of jepa-od, give the versions of jepa-od and torch, the options, and
+        both results. The README says which differences are expected.
