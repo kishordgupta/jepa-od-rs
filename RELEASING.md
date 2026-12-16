@@ -36,8 +36,8 @@ publishes the crate to crates.io and creates the GitHub release.
 3. In `CHANGELOG.md`, rename `[Unreleased]` to the new version with today's
    date, add a fresh empty `[Unreleased]`, and update the link references at
    the bottom.
-4. Update `version` and `date-released` in `CITATION.cff`. For the first release,
-   replace the Git address in the install section of `README.md` by the version.
+4. Update `version` and `date-released` in `CITATION.cff`, and the version in the
+   install section of `README.md` if the minor version changed.
 5. Open a pull request with these changes and merge it.
 6. Tag the merge commit and push the tag:
 

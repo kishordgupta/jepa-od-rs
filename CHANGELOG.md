@@ -8,7 +8,9 @@ called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
-First version, a port of [jepa-od](https://github.com/kishordgupta/jepa-od)
+## [0.1.0] - 2026-12-15
+
+First release, a port of [jepa-od](https://github.com/kishordgupta/jepa-od)
 0.9.0.
 
 ### Added
@@ -25,4 +27,5 @@ First version, a port of [jepa-od](https://github.com/kishordgupta/jepa-od)
 - The command-line program `jepa-od` (feature `cli`) with the commands `fit`,
   `score`, `evaluate`, `variants` and `defaults`.
 
-[Unreleased]: https://github.com/kishordgupta/jepa-od-rs/commits/main
+[Unreleased]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/kishordgupta/jepa-od-rs/releases/tag/v0.1.0
