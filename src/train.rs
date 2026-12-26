@@ -141,7 +141,8 @@ pub(crate) fn optimise(
 }
 
 impl Trainer<'_, '_> {
-    fn drop_last(&self) -> bool {
+    /// Whether the last, smaller batch of an epoch is left out.
+    pub fn drop_last(&self) -> bool {
         self.data.len() >= self.options.batch_size
     }
 

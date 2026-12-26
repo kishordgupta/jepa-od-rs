@@ -140,11 +140,17 @@ fn project(z: Tensor<3>, a: Tensor<2>) -> Tensor<3> {
 /// multiples of one angle, so their sines and cosines follow from one pair by
 /// the addition theorems, and the gradient is summed in closed form on the way.
 pub(crate) fn sigreg(g: &Graph, z: Tensor<3>, slices: usize, rng: &mut TorchRng) -> Tensor<1> {
-    const T_MAX: f64 = 5.0;
-    const KNOTS: usize = 8;
-    let [groups, n, d] = z.dims();
-    let a = unit_directions(g, d, slices, rng);
-    let proj = project(z, a);
+    let d = z.dims()[2];
+    epps_pulley(project(z, unit_directions(g, d, slices, rng)))
+}
+
+/// Half-width of the quadrature of the statistic and its knots on one side.
+const T_MAX: f64 = 5.0;
+const KNOTS: usize = 8;
+
+/// The statistic of [`sigreg`] for projections (G, N, M) that are given.
+pub(crate) fn epps_pulley(proj: Tensor<3>) -> Tensor<1> {
+    let [groups, n, slices] = proj.dims();
 
     let dt = T_MAX / KNOTS as f64;
     let angle = proj.clone().detach() * dt;
@@ -203,8 +209,97 @@ fn off_diagonal(m: Tensor<3>) -> Tensor<1> {
 
 /// VICReg's hinge on the standard deviation of every dimension.
 pub(crate) fn variance_loss(z: Tensor<3>) -> Tensor<1> {
+    variance_floor(z, 1.0)
+}
+
+/// [`variance_loss`] with the floor `gamma` on the standard deviation.
+pub(crate) fn variance_floor(z: Tensor<3>, gamma: f64) -> Tensor<1> {
     let std = (z.var(1) + 1e-4).sqrt();
-    activation::relu(std * -1.0 + 1.0).mean()
+    activation::relu(std * -1.0 + gamma).mean()
+}
+
+/// `F.binary_cross_entropy_with_logits`, averaged; `target` holds zeros and
+/// ones.
+pub(crate) fn bce_logits<const D: usize>(logits: Tensor<D>, target: Tensor<D>) -> Tensor<1> {
+    // log(1 + exp(x)) in a form that does not overflow
+    let softplus = activation::relu(logits.clone()) + (logits.clone().abs() * -1.0).exp().log1p();
+    (softplus - logits * target).mean()
+}
+
+// ----------------------------------------------------------------------
+// AP-JEPA
+// ----------------------------------------------------------------------
+
+/// Prediction loss of AP-JEPA (arXiv:2612.24874, Eq. 7) for pairs of
+/// consecutive embeddings (N, D): what a diagonal predictor with the
+/// regression coefficients of the batch leaves, summed over the coordinates.
+/// The gradient passes through the coefficients.
+pub(crate) fn anisotropic_loss(y: Tensor<2>, y_next: Tensor<2>) -> Tensor<1> {
+    let cross = (y.clone() * y_next.clone()).mean_dim(0);
+    let r = cross.clone() / y.square().mean_dim(0).clamp_min(1e-8);
+    (y_next.square().mean_dim(0) - cross * r).sum()
+}
+
+/// PairSIGReg of AP-JEPA (Eq. 9) for pairs of consecutive embeddings (N, D).
+///
+/// For each of the two: the squared norm of the mean and the squared distance
+/// of the covariance from the identity. Then, at weight `pair_weight`, the
+/// stacked pair is tested for joint Gaussianity along random directions: the
+/// squared distance between the empirical characteristic function of a
+/// projection and that of a Gaussian of the same variance, under the standard
+/// normal density on the quadrature of [`sigreg`].
+pub(crate) fn pair_sigreg(
+    g: &Graph,
+    y: Tensor<2>,
+    y_next: Tensor<2>,
+    pair_weight: f64,
+    slices: usize,
+    rng: &mut TorchRng,
+) -> Tensor<1> {
+    let [n, d] = y.dims();
+    if n < 2 {
+        return y.sum() * 0.0;
+    }
+    let eye = (0..d * d).map(|i| if i / d == i % d { 1.0f32 } else { 0.0 });
+    let eye = g.tensor(eye.collect(), [d, d]);
+    let mut moments: Option<Tensor<1>> = None;
+    for w in [y.clone(), y_next.clone()] {
+        let mean = w.clone().mean_dim(0);
+        let c = w - mean.clone();
+        let cov = c.clone().transpose().matmul(c) * (1.0 / (n - 1) as f64);
+        let term = mean.square().sum() + (cov - eye.clone()).square().sum();
+        moments = Some(match moments {
+            Some(m) => m + term,
+            None => term,
+        });
+    }
+    let Some(moments) = moments else {
+        unreachable!("there are two sets of embeddings")
+    };
+    let u = Tensor::cat(vec![y, y_next], 1);
+    let u = u.clone() - u.mean_dim(0);
+    let proj = u.matmul(unit_directions(g, 2 * d, slices, rng));
+    let centred = proj.clone() - proj.clone().mean_dim(0);
+    let var = centred.square().mean_dim(0);
+    let dt = T_MAX / KNOTS as f64;
+    let mut total: Option<Tensor<2>> = None;
+    for k in 1..=KNOTS {
+        let t = k as f64 * dt;
+        let x = proj.clone() * t;
+        let gauss = (var.clone() * (-0.5 * t * t)).exp();
+        let gap = (x.clone().cos().mean_dim(0) - gauss).square() + x.sin().mean_dim(0).square();
+        // both signs of t; the last knot has half the weight
+        let density = (-0.5 * t * t).exp() / (2.0 * std::f64::consts::PI).sqrt();
+        let w = 2.0 * dt * density * if k == KNOTS { 0.5 } else { 1.0 };
+        total = Some(match total {
+            Some(v) => v + gap * w,
+            None => gap * w,
+        });
+    }
+    let Some(total) = total else {
+        unreachable!("there is at least one knot")
+    };
+    moments + total.mean() * pair_weight
 }
 
 /// VICReg's squared off-diagonal covariances, divided by `D`, or by

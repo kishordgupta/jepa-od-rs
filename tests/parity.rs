@@ -9,14 +9,18 @@ mod common;
 use common::{deviation, small_jepa, small_tjepa, small_ts, Fixture};
 use jepa_od_rs::metrics::{acf_window, ts_metrics, Metric};
 use jepa_od_rs::{
-    Aggregation, Criterion, Detector, JepaConfig, JepaOd, MaskMode, Score, TJepaConfig, TJepaOd,
-    TargetMode, TsJepaConfig, TsJepaOd, Variant,
+    Aggregation, Criterion, Detector, JepaConfig, JepaOd, MaskMode, ParamValue, Score, TJepaConfig,
+    TJepaOd, TargetMode, TsJepaConfig, TsJepaOd, Variant,
 };
 
 /// Rounding alone, without training.
 const UNTRAINED: f64 = 1e-4;
 /// Rounding that went through nine training steps.
 const TRAINED: f64 = 1e-3;
+/// The same for the versions added after jepa-od 0.9.0. They come within 4e-5
+/// on the machine that made the references; a term of a loss at half its
+/// weight moves the scores by 3e-4 or more.
+const LATE: f64 = 2e-4;
 
 /// How close a trained version can come.
 fn tolerance(v: Variant) -> f64 {
@@ -31,18 +35,30 @@ fn tolerance(v: Variant) -> f64 {
     }
 }
 
-fn check_versions(epochs: usize, tolerance: impl Fn(Variant) -> f64) {
-    let f = Fixture::open("time_series");
-    let (train, test) = (f.rows("train"), f.rows("test"));
+/// The versions of jepa-od 0.9.0, whose references are in `time_series`; those
+/// added since are in `late`.
+const N_FIRST: usize = 37;
+
+fn check_versions(late: bool, epochs: usize, tolerance: impl Fn(Variant) -> f64) {
+    let data = Fixture::open("time_series");
+    let (train, test) = (data.rows("train"), data.rows("test"));
+    let (f, versions) = if late {
+        (Fixture::open("late"), &Variant::ALL[N_FIRST..])
+    } else {
+        (data, &Variant::ALL[..N_FIRST])
+    };
     let mut wrong = Vec::new();
-    for (name, variant) in Variant::ALL {
+    for (name, variant) in versions {
         let mut d = TsJepaOd::new(TsJepaConfig {
             variant: *variant,
             epochs,
             score: Score::Multiscale,
             ..small_ts()
         });
-        d.fit(&train).unwrap();
+        if let Err(e) = d.fit(&train) {
+            wrong.push(format!("{name}: {e}"));
+            continue;
+        }
         let limit = tolerance(*variant);
         let threshold = f.values(&format!("{name}/{epochs}/threshold"))[0];
         let multiscale = f.values(&format!("{name}/{epochs}/multiscale"));
@@ -67,20 +83,31 @@ fn check_versions(epochs: usize, tolerance: impl Fn(Variant) -> f64) {
 
 #[test]
 fn untrained_versions() {
-    check_versions(0, |_| UNTRAINED);
+    check_versions(false, 0, |_| UNTRAINED);
 }
 
 #[test]
 fn trained_versions() {
-    check_versions(3, tolerance);
+    check_versions(false, 3, tolerance);
+}
+
+#[test]
+fn untrained_late_versions() {
+    check_versions(true, 0, |_| UNTRAINED);
+}
+
+#[test]
+fn trained_late_versions() {
+    check_versions(true, 3, |_| LATE);
 }
 
 /// The references of the trained versions are not those of the untrained ones:
 /// the test above looks at the effect of training.
 #[test]
 fn training_changes_the_references() {
-    let f = Fixture::open("time_series");
-    for (name, _) in Variant::ALL {
+    let (first, late) = (Fixture::open("time_series"), Fixture::open("late"));
+    for (i, (name, _)) in Variant::ALL.iter().enumerate() {
+        let f = if i < N_FIRST { &first } else { &late };
         let (before, after) = (
             f.values(&format!("{name}/0/pred")),
             f.values(&format!("{name}/3/pred")),
@@ -169,6 +196,99 @@ fn time_series_options() {
         let off = deviation(&got, &f.values(&format!("option/{name}")));
         assert!(off < TRAINED, "{name}: off by {off:.1e}");
     }
+}
+
+/// Constants of the later versions that change the network, the loss or what
+/// a score reads.
+#[test]
+fn late_version_options() {
+    let data = Fixture::open("time_series");
+    let (train, test) = (data.rows("train"), data.rows("test"));
+    let f = Fixture::open("late");
+    let base = |variant: Variant| TsJepaConfig {
+        variant,
+        epochs: 2,
+        score: Score::Multiscale,
+        ..small_ts()
+    };
+    let with = |variant: Variant, params: &[(&str, ParamValue)]| TsJepaConfig {
+        variant_params: params
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect(),
+        ..base(variant)
+    };
+    let cases = [
+        (
+            "intact-action",
+            with(Variant::Intact4Od, &[("pred_score", "action".into())]),
+        ),
+        (
+            "phase-paper",
+            with(Variant::PhaseJepa, &[("pred_score", "paper".into())]),
+        ),
+        (
+            "ada-two-steps",
+            TsJepaConfig {
+                step: 3,
+                ..with(
+                    Variant::AdaJepa,
+                    &[("adapt_steps", 2.into()), ("buffer", 3.into())],
+                )
+            },
+        ),
+        (
+            "migreg-subspaces",
+            with(
+                Variant::MigReg,
+                &[("subspace_dim", 4.into()), ("n_bases", 2.into())],
+            ),
+        ),
+        (
+            "tdcare-gap",
+            with(
+                Variant::TdCare,
+                &[("gap", 3.into()), ("hard_share", 0.5.into())],
+            ),
+        ),
+        (
+            "decjepa-always",
+            with(
+                Variant::DecJepa,
+                &[("p_corrupt", 1.0.into()), ("dec_layers", 1.into())],
+            ),
+        ),
+        (
+            "apjepa-pair",
+            with(
+                Variant::ApJepa,
+                &[("reg_weight", 1.0.into()), ("pair_weight", 100.0.into())],
+            ),
+        ),
+        (
+            "glimpse-norm",
+            TsJepaConfig {
+                patch_len: 4,
+                encoder_norm: Some(true),
+                pred_layers: 2,
+                ..base(Variant::Glimpse)
+            },
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, config) in cases {
+        let mut d = TsJepaOd::new(config);
+        d.fit(&train).unwrap();
+        for (s, score) in Score::ALL {
+            d.set_score(score).unwrap();
+            let got = d.decision_function(&test).unwrap();
+            let off = deviation(&got, &f.values(&format!("option/{name}/{s}")));
+            if off > LATE {
+                wrong.push(format!("{name}, score {s}: off by {off:.1e}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Compare all scores, the training scores and the threshold of a detector.

@@ -58,9 +58,14 @@ The references in `tests/fixtures` come from the Python package. Make them anew
 when it changes, and say with which version in the changelog:
 
 ```bash
-pip install jepa-od==0.9.0 safetensors
-python scripts/make_parity_fixtures.py
+pip install jepa-od==0.12.0 safetensors
+python scripts/make_parity_fixtures.py late
 ```
+
+The script takes the parts to make: `time_series` (the 37 versions of jepa-od
+0.9.0, made with that release), `late` (the versions added since), `tabular`
+and `metrics`. A new version of the Python package goes into `late`, so that
+the older references stay as they are.
 
 Do not raise a tolerance in `tests/parity.rs` to make a test pass. The versions
 with a larger one have a reason next to it that was checked against the Python

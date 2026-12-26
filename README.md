@@ -16,7 +16,7 @@ from those of the training data (`embed`).
 
 | detector | data |
 |---|---|
-| `TsJepaOd` | univariate and multivariate time series: one score per timestamp, 37 selectable JEPA versions |
+| `TsJepaOd` | univariate and multivariate time series: one score per timestamp, 47 selectable JEPA versions |
 | `JepaOd` | rows of features: a small token Transformer trained with SIGReg (LeJEPA) or an EMA target |
 | `TJepaOd` | rows of features, trained with the recipe of T-JEPA |
 
@@ -29,7 +29,7 @@ As a library:
 
 ```toml
 [dependencies]
-jepa-od-rs = "0.1"
+jepa-od-rs = "0.2"
 ```
 
 As a command-line program:
@@ -99,21 +99,39 @@ longer than a patch and is blunt on single points; the others are the opposite. 
 
 `variant` selects the recipe that trains the network of `TsJepaOd`. Sixteen versions are stable:
 `lejepa` (the default), `ijepa`, `tsjepa`, `tjepa`, `vjepa`, `vjepa21`, `cjepa`, `sjepa`, `salt`, `vicreg`,
-`kerjepa`, `lpjepa`, `lambdajepa`, `lenepa`, `lewm` and `cfjepa`. Twenty-one more are experimental and can
+`kerjepa`, `lpjepa`, `lambdajepa`, `lenepa`, `lewm` and `cfjepa`. Thirty-one more are experimental and can
 change in a minor release. The documentation of `Variant` names the paper of each, and
 `variant_params` overrides their constants.
+
+The Python package wrote every version from its paper, not from the authors' code, and this crate follows
+the Python package, not the papers. Several versions leave out or change a part of their paper, and with
+two exceptions the papers define no anomaly score: the scores are the detector's. The page
+[`docs/variants.md`](https://github.com/kishordgupta/jepa-od/blob/main/docs/variants.md) of the Python
+package says where each version departs from its paper.
+
+Three of the versions added with jepa-od 0.10 to 0.12 behave unlike the others:
+
+- **`intact-4od-jepa`** is not its paper's model. INTACT is trained on recorded actions, which a series
+  does not have; the change of the series from one patch to the next stands in for them.
+- **`adajepa`** keeps learning from the series it scores: after every new patch, one step of Adam on the
+  newest window. Every call of `decision_function` starts from the fitted weights and gives the same
+  scores, but scoring reads the windows one after the other and takes much longer than for the other
+  versions. `variant_params` with `adapt_steps = 0` turns the updates off.
+- **`phasejepa`** has embeddings of `d_model / 2` values, one per mode, and ignores `n_heads`, `n_layers`
+  and `dropout`; so does `apjepa`, whose network is a per-patch encoder alone.
 
 ## The same scores as the Python package
 
 Initial weights, batch order, masks, projections and dropout come from PyTorch's and NumPy's random
-number generators, which this crate reproduces. The tests compare it with scores stored from jepa-od
-0.9.0 and PyTorch 2.15: all 37 versions, untrained and trained, with all five scores, both tabular
-detectors, and the metrics.
+number generators, which this crate reproduces. The tests compare it with scores stored from the Python
+package and PyTorch 2.15: all 47 versions, untrained and trained, with all five scores, both tabular
+detectors, and the metrics. The references of the first 37 versions were made with jepa-od 0.9.0, those
+of the ten added since with jepa-od 0.12.0.
 
 | | largest difference, in standard deviations of the score |
 |---|---|
 | untrained networks, all versions | 2e-5 |
-| trained, 33 of 37 versions and both tabular detectors | 2e-5 |
+| trained, 43 of 47 versions and both tabular detectors | 4e-5 |
 | trained `lenepa`, `sadl`, `cfjepa` | 4e-3 to 7e-2 |
 | trained `gmmjepa` | 5e-1 |
 | metrics | 1e-12 |
@@ -129,11 +147,15 @@ What to expect beyond the tests:
   is zero, and Adam turns the rounding error that is left into full steps. With these biases frozen,
   `sadl` and `cfjepa` agree to 4e-6.
 - **`gmmjepa`** starts its Gaussian mixture from another k-means than scikit-learn's.
+- **`migreg`** builds its frames with a port of PyTorch's L-BFGS. For subspaces of up to 8 dimensions
+  with 2 and 4 bases they agree with PyTorch's to 3e-8; larger ones are not compared.
 - **Other PyTorch versions** can draw other numbers. `tsjepa` and `tjepa` depend on an initialiser that
   PyTorch has changed.
 
 Deliberate differences: every `fit` starts from the seed, also the second one of the same detector;
-`set_score` changes the threshold together with the score; input that is not finite is an error.
+`set_score` changes the threshold together with the score; input that is not finite is an error. The
+default `score` of `TsJepaOd` is `pred`, as in jepa-od up to 0.11; jepa-od 0.12 made `multiscale` its
+default.
 
 ## Speed
 

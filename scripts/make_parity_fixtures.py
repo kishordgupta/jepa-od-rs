@@ -4,14 +4,18 @@ Fits the detectors of jepa-od on small synthetic data and stores their scores,
 so that the Rust tests can check that the same options and the same seed give
 the same numbers. Run it with the Python package installed:
 
-    pip install jepa-od==0.9.0 safetensors
-    python scripts/make_parity_fixtures.py
+    pip install jepa-od==0.12.0 safetensors
+    python scripts/make_parity_fixtures.py [part ...]
 
-The versions that made the stored files are in their metadata.
+The parts are ``time_series``, ``late``, ``tabular`` and ``metrics``; all of
+them without an argument. ``time_series`` holds the 37 versions of jepa-od
+0.9.0 and was made with that release; ``late`` holds the ten versions added
+up to 0.12.0. The versions that made the stored files are in their metadata.
 """
 
 import os
 import platform
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +26,9 @@ from safetensors.numpy import save_file
 import jepa_od
 from jepa_od import JEPAOD, TJEPAOD, TSJEPAOD, VARIANTS
 from jepa_od.metrics import acf_window, ts_metrics
+
+# the versions of jepa-od 0.9.0; the later ones are in a file of their own
+N_FIRST = 37
 
 OUT = Path(__file__).resolve().parent.parent / 'tests' / 'fixtures'
 SCORES = ('pred', 'embed', 'combined', 'window', 'multiscale')
@@ -64,17 +71,23 @@ def read_all(clf, x):
     return out
 
 
+def fit_version(out, name, train, test, **options):
+    """Fit one version and store its threshold and all its scores under ``name``."""
+    clf = TSJEPAOD(score='multiscale', **{**TS, **options}).fit(train)
+    out[f'{name}/threshold'] = np.array([clf.threshold_])
+    for s, v in read_all(clf, test).items():
+        out[f'{name}/{s}'] = v.astype(np.float32)
+    print(name, flush=True)
+    return clf
+
+
 def time_series():
     train, test = series(300, 0), series(90, 1)
     test[50:54] += 3.0
     out = {'train': train, 'test': test}
-    for variant in VARIANTS:
+    for variant in VARIANTS[:N_FIRST]:
         for epochs in (0, 3):
-            clf = TSJEPAOD(variant=variant, epochs=epochs, score='multiscale', **TS).fit(train)
-            out[f'{variant}/{epochs}/threshold'] = np.array([clf.threshold_])
-            for s, v in read_all(clf, test).items():
-                out[f'{variant}/{epochs}/{s}'] = v.astype(np.float32)
-            print(variant, epochs, flush=True)
+            fit_version(out, f'{variant}/{epochs}', train, test, variant=variant, epochs=epochs)
     options = {
         'random': dict(mask_mode='random', mask_ratio=0.5, n_mask_samples=5),
         'forecast': dict(mask_mode='forecast'),
@@ -89,6 +102,36 @@ def time_series():
         out[f'option/{name}'] = clf.decision_function(test)
         out[f'option/{name}/threshold'] = np.array([clf.threshold_])
     save_file(out, OUT / 'time_series.safetensors', metadata=meta())
+
+
+def late():
+    """The versions added after jepa-od 0.9.0, with the data of ``time_series``."""
+    from jepa_od._regs import rotated_orthogonal_frame
+
+    train, test = series(300, 0), series(90, 1)
+    test[50:54] += 3.0
+    out = {}
+    for variant in VARIANTS[N_FIRST:]:
+        for epochs in (0, 3):
+            fit_version(out, f'{variant}/{epochs}', train, test, variant=variant, epochs=epochs)
+    # constants that change the score or the network
+    options = {
+        'intact-action': dict(variant='intact-4od-jepa', variant_params={'pred_score': 'action'}),
+        'phase-paper': dict(variant='phasejepa', variant_params={'pred_score': 'paper'}),
+        'ada-two-steps': dict(variant='adajepa', step=3, variant_params={'adapt_steps': 2, 'buffer': 3}),
+        'migreg-subspaces': dict(variant='migreg', variant_params={'subspace_dim': 4, 'n_bases': 2}),
+        'tdcare-gap': dict(variant='tdcare', variant_params={'gap': 3, 'hard_share': 0.5}),
+        'decjepa-always': dict(variant='decjepa', variant_params={'p_corrupt': 1.0, 'dec_layers': 1}),
+        'glimpse-norm': dict(variant='glimpse', patch_len=4, encoder_norm=True, pred_layers=2),
+        'apjepa-pair': dict(variant='apjepa', variant_params={'reg_weight': 1.0, 'pair_weight': 100.0}),
+    }
+    for name, kw in options.items():
+        fit_version(out, f'option/{name}', train, test, epochs=2, **kw)
+    # the frames of MIGReg: bases side by side, in float64
+    for d in range(1, 9):
+        for n_bases in (2, 4):
+            out[f'frame/{d}/{n_bases}'] = rotated_orthogonal_frame(d, n_bases).numpy().reshape(-1)
+    save_file(out, OUT / 'late.safetensors', metadata=meta())
 
 
 def tabular():
@@ -148,6 +191,6 @@ def metrics():
 if __name__ == '__main__':
     os.environ.setdefault('OMP_NUM_THREADS', '1')
     OUT.mkdir(parents=True, exist_ok=True)
-    time_series()
-    tabular()
-    metrics()
+    parts = {'time_series': time_series, 'late': late, 'tabular': tabular, 'metrics': metrics}
+    for part in sys.argv[1:] or parts:
+        parts[part]()

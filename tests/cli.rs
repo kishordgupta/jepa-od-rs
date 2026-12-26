@@ -209,10 +209,38 @@ fn mistakes_are_explained() {
     assert!(!dir.join("m").exists());
 }
 
+/// A constant of a version that is a name, and one that the version chooses.
+#[test]
+fn constants_that_are_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    write_series(dir);
+    let fit = |sets: &[&'static str]| -> Vec<&'static str> {
+        let start = ["fit", "train.csv", "--model", "m.safetensors", "--quiet"];
+        let sets = sets.iter().flat_map(|s| ["--set", *s]);
+        start.into_iter().chain(SMALL).chain(sets).collect()
+    };
+    let args = fit(&[
+        "variant=intact-4od-jepa",
+        "variant_params.pred_score=action",
+        "variant_params.head_width=auto",
+    ]);
+    ok(dir, &args);
+    let score = ["score", "test.csv", "--model", "m.safetensors"];
+    let scores = ok(dir, &[&score[..], &["--drop", "time,label"]].concat());
+    assert_eq!(scores.lines().count(), 301);
+    let args = fit(&["variant=phasejepa", "variant_params.pred_score=action"]);
+    let message = fails(dir, &args);
+    assert!(
+        message.contains("must be one of [\"error\", \"paper\"]"),
+        "{message}"
+    );
+}
+
 #[test]
 fn lists_the_versions() {
     let out = ok(Path::new("."), &["variants"]);
-    assert_eq!(out.lines().count(), 37);
+    assert_eq!(out.lines().count(), 47);
     assert_eq!(out.lines().filter(|l| l.contains(" stable ")).count(), 16);
     assert!(out.contains("cov_weight=80"));
 }

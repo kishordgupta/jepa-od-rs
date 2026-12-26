@@ -376,6 +376,7 @@ fn evaluate(args: &Evaluate) -> Result<()> {
 
 fn variants() -> Result<()> {
     let mut out = io::stdout().lock();
+    let width = Variant::ALL.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
     for (name, v) in Variant::ALL {
         let kind = if v.is_stable() {
             "stable"
@@ -387,7 +388,7 @@ fn variants() -> Result<()> {
             .iter()
             .map(|(k, p)| format!("{k}={p}"))
             .collect();
-        writeln!(out, "{name:<12} {kind:<13} {}", params.join(" "))?;
+        writeln!(out, "{name:<width$} {kind:<13} {}", params.join(" "))?;
     }
     Ok(())
 }
