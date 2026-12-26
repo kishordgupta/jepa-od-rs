@@ -4,7 +4,7 @@ Both fit the same detectors with the same options and seed, one after the
 other, and score the same test data. The table has the times, the ROC AUC of
 both, and the largest difference between their scores in standard deviations.
 
-    pip install jepa-od==0.9.0
+    pip install jepa-od==0.12.0
     python scripts/benchmark.py
 """
 
@@ -27,9 +27,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # name, detector, data, options with the names of this crate
 CASES = [
-    ('TsJepaOd, lejepa (default)', 'ts', 'series', {}),
-    ('TsJepaOd, ijepa', 'ts', 'series', {'variant': 'ijepa'}),
-    ('TsJepaOd, lewm', 'ts', 'series', {'variant': 'lewm'}),
+    ('TsJepaOd, lejepa, pred score', 'ts', 'series', {'score': 'pred'}),
+    ('TsJepaOd, ijepa, pred score', 'ts', 'series', {'variant': 'ijepa', 'score': 'pred'}),
+    ('TsJepaOd, lewm, pred score', 'ts', 'series', {'variant': 'lewm', 'score': 'pred'}),
     ('TsJepaOd, vicreg, window score', 'ts', 'series', {'variant': 'vicreg', 'score': 'window'}),
     ('JepaOd (default)', 'jepa', 'rows', {}),
     ('TJepaOd (default)', 'tjepa', 'rows', {}),

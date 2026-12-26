@@ -319,6 +319,10 @@ impl<'a> Reader<'a> {
         if !headers.iter().any(|h| h.score == wanted) {
             return Err(format_error("it has no state for its score"));
         }
+        let twice = |(i, h): (usize, &StateHeader)| headers[..i].iter().any(|g| g.score == h.score);
+        if headers.iter().enumerate().any(twice) {
+            return Err(format_error("it has two states for one score"));
+        }
         headers
             .iter()
             .map(|h| {

@@ -222,6 +222,7 @@ fn constants_that_are_words() {
     };
     let args = fit(&[
         "variant=intact-4od-jepa",
+        "score=pred",
         "variant_params.pred_score=action",
         "variant_params.head_width=auto",
     ]);

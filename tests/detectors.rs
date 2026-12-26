@@ -45,6 +45,46 @@ fn finds_a_break_in_a_series() {
     }
 }
 
+/// A series detector made without a score has the multiscale one, which
+/// keeps all five.
+#[test]
+fn the_default_score_of_a_series() {
+    assert_eq!(TsJepaConfig::default().score, Score::Multiscale);
+    // options without a score, as a file for `fit --config` may be
+    let read: TsJepaConfig = serde_json::from_str("{\"epochs\": 1}").unwrap();
+    assert_eq!(read.score, Score::Multiscale);
+
+    let config = TsJepaConfig {
+        epochs: 1,
+        ..small_ts()
+    };
+    let mut d = fitted(config.clone());
+    let named = fitted(TsJepaConfig {
+        score: Score::Multiscale,
+        ..config.clone()
+    });
+    assert_eq!(
+        d.decision_scores().unwrap(),
+        named.decision_scores().unwrap()
+    );
+    let pred = fitted(TsJepaConfig {
+        score: Score::Pred,
+        ..config
+    });
+    assert_ne!(
+        d.decision_scores().unwrap(),
+        pred.decision_scores().unwrap()
+    );
+    for (name, score) in Score::ALL {
+        d.set_score(score).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    d.set_score(Score::Pred).unwrap();
+    assert_eq!(
+        d.decision_scores().unwrap(),
+        pred.decision_scores().unwrap()
+    );
+}
+
 #[test]
 fn finds_rows_that_break_a_dependency() {
     let train = table(400);
@@ -176,6 +216,7 @@ fn scores_can_be_switched_after_a_window_fit() {
     // without the Gaussian of the windows only the token scores are there
     let mut d = fitted(TsJepaConfig {
         epochs: 1,
+        score: Score::Pred,
         ..small_ts()
     });
     d.set_score(Score::Combined).unwrap();
