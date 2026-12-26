@@ -7,7 +7,7 @@
 //!
 //! | detector | data |
 //! |---|---|
-//! | [`TsJepaOd`] | univariate and multivariate time series, one score per timestamp, 37 [JEPA versions](Variant) |
+//! | [`TsJepaOd`] | univariate and multivariate time series, one score per timestamp, 47 [JEPA versions](Variant) |
 //! | [`JepaOd`] | rows of features |
 //! | [`TJepaOd`] | rows of features, trained with the recipe of T-JEPA |
 //!

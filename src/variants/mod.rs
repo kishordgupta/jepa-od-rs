@@ -1,14 +1,18 @@
 //! The networks and training recipes of the JEPA versions.
 
+mod apjepa;
 mod cfjepa;
 mod core;
 mod dense;
 mod dpc;
 mod ema;
+mod frames;
 mod hepa;
+mod late;
 mod madjepa;
 mod midjepa;
 mod next_latent;
+mod phasejepa;
 mod scjepa;
 mod scorejepa;
 mod shared;
@@ -21,9 +25,9 @@ pub(crate) use tjepa::{TJepaNet, TJepaSize};
 use crate::config::{invalid, ParamValue, Result, Schedule, Variant};
 use crate::masks::{Index, MaskMode, MaskSet, Pick};
 use crate::nn::layers::StackSize;
-use crate::nn::{Builder, EmaPair, Graph};
+use crate::nn::{Builder, EmaPair, Graph, Store};
 use crate::rng::TorchRng;
-use crate::train::Trainer;
+use crate::train::{Tokens, Trainer};
 use burn::tensor::Tensor;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -84,6 +88,9 @@ impl Params {
             .map(|(k, v)| (k.to_string(), v))
             .collect();
         for (k, v) in overrides {
+            // in a JSON file and on the command line, `auto` is a word
+            let auto = matches!(v, ParamValue::Text(t) if t == "auto");
+            let v = if auto { &ParamValue::Auto } else { v };
             let Some(old) = out.get(k) else {
                 let known: Vec<&str> = out.keys().map(String::as_str).collect();
                 let known = if known.is_empty() {
@@ -99,9 +106,10 @@ impl Params {
                 (ParamValue::List(a), ParamValue::List(b)) => {
                     a.len() == b.len() || k == "score_levels" && !b.is_empty()
                 }
-                (ParamValue::Auto, v) => !matches!(v, ParamValue::Bool(_)),
+                (ParamValue::Auto, v) => !matches!(v, ParamValue::Bool(_) | ParamValue::Text(_)),
                 (ParamValue::Number(_), ParamValue::Number(_))
-                | (ParamValue::Bool(_), ParamValue::Bool(_)) => true,
+                | (ParamValue::Bool(_), ParamValue::Bool(_))
+                | (ParamValue::Text(_), ParamValue::Text(_)) => true,
                 _ => false,
             };
             let finite = match v {
@@ -140,6 +148,26 @@ impl Params {
         match self.0.get(name) {
             Some(ParamValue::List(v)) => v,
             other => unreachable!("constant {name} is {other:?}"),
+        }
+    }
+
+    /// One of `allowed`, as its position.
+    pub fn choice(&self, name: &str, allowed: &[&str]) -> Result<usize> {
+        let Some(ParamValue::Text(v)) = self.0.get(name) else {
+            unreachable!("constant {name} is a name")
+        };
+        allowed.iter().position(|a| a == v).ok_or_else(|| {
+            invalid(format!(
+                "the constant {name:?} must be one of {allowed:?}, got {v:?}"
+            ))
+        })
+    }
+
+    /// A number that is given, `None` if the version chooses it.
+    pub fn given_num(&self, name: &str) -> Option<f64> {
+        match self.given(name) {
+            Some(ParamValue::Number(v)) => Some(*v),
+            _ => None,
         }
     }
 
@@ -227,6 +255,22 @@ pub(crate) trait Version: Debug + Send + Sync {
     fn finish(&self, _: &mut Trainer, _eval_masks: &MaskSet) -> Result<()> {
         Ok(())
     }
+
+    /// For a version that keeps learning from the series it scores: the new
+    /// patches between two updates. `None` for all others.
+    fn adapt_every(&self) -> Option<usize> {
+        None
+    }
+
+    /// One update of the weights in `store` on the newest window (one row).
+    fn adapt(&self, _store: &mut Store, _window: &Tokens) -> Result<()> {
+        Ok(())
+    }
+
+    /// Width of the token embeddings, if it is not `d_model`.
+    fn embedding_dim(&self) -> Option<usize> {
+        None
+    }
 }
 
 /// The split of a version that predicts every token from `first` on (up to
@@ -265,6 +309,7 @@ pub(crate) fn published_defaults(v: Variant) -> (bool, f64) {
         Variant::StstJepa => (false, 0.9996),
         Variant::HitsJepa => (false, 0.99),
         Variant::ScoreJepa => (false, 0.999),
+        Variant::DecJepa => (false, 0.99925),
         _ => (false, 0.996),
     }
 }
@@ -272,7 +317,7 @@ pub(crate) fn published_defaults(v: Variant) -> (bool, f64) {
 /// The constants of a version, with the published value where the paper gives
 /// one.
 pub(crate) fn default_params(v: Variant) -> Vec<(&'static str, ParamValue)> {
-    use ParamValue::{Auto, Bool, List, Number};
+    use ParamValue::{Auto, Bool, List, Number, Text};
     let n = Number;
     match v {
         Variant::LeJepa | Variant::IJepa | Variant::TsJepa | Variant::TJepa | Variant::VJepa => {
@@ -417,6 +462,53 @@ pub(crate) fn default_params(v: Variant) -> Vec<(&'static str, ParamValue)> {
             ("hinge_weight", n(0.1)),
             ("score_levels", List(vec![500.0, 800.0])),
         ],
+        Variant::Glimpse => vec![("signal_weight", n(1.0))],
+        Variant::DecJepa => vec![
+            ("recon_weight", n(1.0)),
+            ("p_corrupt", n(0.5)),
+            ("cutoff", List(vec![0.15, 0.4])),
+            ("dec_layers", n(2.0)),
+        ],
+        Variant::StrokeJepa => vec![("var_weight", n(0.1)), ("gamma", n(0.5))],
+        Variant::TdCare => vec![
+            ("sigreg_weight", n(0.1)),
+            ("temp_weight", n(8.0)),
+            ("care_weight", n(1.0)),
+            ("hard_share", n(0.3)),
+            ("gap", Auto),
+        ],
+        Variant::Intact4Od => vec![
+            ("sigreg_weight", n(0.02)),
+            ("inv_weight", n(0.1)),
+            ("goal_weight", n(0.05)),
+            ("head_width", Auto),
+            ("pred_score", Text("latent".into())),
+        ],
+        Variant::AdaJepa => vec![
+            ("curv_weight", n(0.1)),
+            ("adapt_lr", n(5e-4)),
+            ("adapt_encoder_lr", n(1e-5)),
+            ("adapt_steps", n(1.0)),
+            ("buffer", n(5.0)),
+            ("adapt_every", n(1.0)),
+        ],
+        Variant::ReWm => vec![("sigreg_weight", n(0.18)), ("backward_weight", n(1.0))],
+        Variant::MigReg => vec![
+            ("reg_weight", n(0.09)),
+            ("subspace_dim", Auto),
+            ("n_bases", n(4.0)),
+        ],
+        Variant::ApJepa => vec![("reg_weight", n(0.01)), ("pair_weight", n(1.0))],
+        Variant::PhaseJepa => vec![
+            ("pred_weight", n(0.1)),
+            ("sigreg_weight", n(0.9)),
+            ("freq_min", n(0.005)),
+            ("freq_max", n(0.2)),
+            ("max_gap", n(32.0)),
+            ("n_pairs", n(4.0)),
+            ("curriculum", n(0.5)),
+            ("pred_score", Text("error".into())),
+        ],
     }
 }
 
@@ -445,14 +537,14 @@ pub(crate) fn build(variant: Variant, s: &Spec, b: &mut Builder) -> Result<Box<d
         Variant::VJepa21 => Box::new(dense::VJepa21::new(s, b)),
         Variant::ReJepa => Box::new(dense::ReJepa::new(s, b)),
         Variant::LeNepa => Box::new(next_latent::LeNepa::new(s, b)),
-        Variant::LeWm => Box::new(next_latent::NextLatent::new(Kind::LeWm, s, b)),
-        Variant::LogCosh => Box::new(next_latent::NextLatent::new(Kind::LogCosh, s, b)),
-        Variant::Straight => Box::new(next_latent::NextLatent::new(Kind::Straight, s, b)),
-        Variant::SubJepa => Box::new(next_latent::NextLatent::new(Kind::SubJepa, s, b)),
-        Variant::MotionJepa => Box::new(next_latent::NextLatent::new(Kind::Motion, s, b)),
-        Variant::LindJepa => Box::new(next_latent::NextLatent::new(Kind::Lind, s, b)),
-        Variant::SvReg => Box::new(next_latent::NextLatent::new(Kind::SvReg, s, b)),
-        Variant::Sadl => Box::new(next_latent::NextLatent::new(Kind::Sadl, s, b)),
+        Variant::LeWm => Box::new(next_latent::NextLatent::new(Kind::LeWm, s, b)?),
+        Variant::LogCosh => Box::new(next_latent::NextLatent::new(Kind::LogCosh, s, b)?),
+        Variant::Straight => Box::new(next_latent::NextLatent::new(Kind::Straight, s, b)?),
+        Variant::SubJepa => Box::new(next_latent::NextLatent::new(Kind::SubJepa, s, b)?),
+        Variant::MotionJepa => Box::new(next_latent::NextLatent::new(Kind::Motion, s, b)?),
+        Variant::LindJepa => Box::new(next_latent::NextLatent::new(Kind::Lind, s, b)?),
+        Variant::SvReg => Box::new(next_latent::NextLatent::new(Kind::SvReg, s, b)?),
+        Variant::Sadl => Box::new(next_latent::NextLatent::new(Kind::Sadl, s, b)?),
         Variant::Hepa => Box::new(hepa::Hepa::new(s, b)),
         Variant::CfJepa => Box::new(cfjepa::CfJepa::new(s, b)?),
         Variant::ScJepa => Box::new(scjepa::ScJepa::new(s, b)),
@@ -460,5 +552,15 @@ pub(crate) fn build(variant: Variant, s: &Spec, b: &mut Builder) -> Result<Box<d
         Variant::MidJepa => Box::new(midjepa::MidJepa::new(s, b)?),
         Variant::Dpc => Box::new(dpc::Dpc::new(s, b)),
         Variant::ScoreJepa => Box::new(scorejepa::ScoreJepa::new(s, b)),
+        Variant::Glimpse => Box::new(late::Glimpse::new(s, b)),
+        Variant::DecJepa => Box::new(late::DecJepa::new(s, b)?),
+        Variant::StrokeJepa => Box::new(late::StrokeJepa::new(s, b)),
+        Variant::TdCare => Box::new(next_latent::NextLatent::new(Kind::TdCare, s, b)?),
+        Variant::Intact4Od => Box::new(next_latent::NextLatent::new(Kind::Intact, s, b)?),
+        Variant::AdaJepa => Box::new(next_latent::NextLatent::new(Kind::Ada, s, b)?),
+        Variant::ReWm => Box::new(next_latent::NextLatent::new(Kind::ReWm, s, b)?),
+        Variant::MigReg => Box::new(next_latent::NextLatent::new(Kind::MigReg, s, b)?),
+        Variant::ApJepa => Box::new(apjepa::ApJepa::new(s, b)),
+        Variant::PhaseJepa => Box::new(phasejepa::PhaseJepa::new(s, b)?),
     })
 }

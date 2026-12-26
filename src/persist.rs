@@ -413,10 +413,19 @@ impl TsJepaOd {
             Variant::ScJepa => c.patch_len,
             Variant::CfJepa => h.n_features,
             Variant::TsJepa => h.n_features.max(c.patch_len / 3),
+            // one channel at a time, after two convolutions of stride 2
+            Variant::PhaseJepa => (c.patch_len / 4).max(1),
             _ => c.patch_len.saturating_mul(h.n_features),
         };
         let mut sizes = vec![(d, d), (h.n_features, 1), (input, d)];
-        if !matches!(c.variant, Variant::MidJepa | Variant::CfJepa) {
+        // the others have no Transformer of `n_layers` layers
+        let flat = [
+            Variant::MidJepa,
+            Variant::CfJepa,
+            Variant::ApJepa,
+            Variant::PhaseJepa,
+        ];
+        if !flat.contains(&c.variant) {
             sizes.push((c.n_layers, d));
         }
         if c.variant.has_predictor() {
@@ -424,7 +433,14 @@ impl TsJepaOd {
         }
         for (name, value) in &c.variant_params {
             if let ParamValue::Number(v) = value {
-                let structural = ["n_codes", "n_components", "latent_dim", "hidden_mult"];
+                let structural = [
+                    "n_codes",
+                    "n_components",
+                    "latent_dim",
+                    "hidden_mult",
+                    "head_width",
+                    "dec_layers",
+                ];
                 if structural.contains(&name.as_str()) {
                     sizes.push((
                         *v as usize,

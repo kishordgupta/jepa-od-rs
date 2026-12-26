@@ -124,6 +124,8 @@ pub enum ParamValue {
     Number(f64),
     /// Several numbers, for example a range.
     List(Vec<f64>),
+    /// One of a few names, for example which quantity a score reads.
+    Text(String),
     /// Chosen by the version from the sizes of the network.
     Auto,
 }
@@ -143,6 +145,11 @@ impl From<bool> for ParamValue {
         ParamValue::Bool(v)
     }
 }
+impl From<&str> for ParamValue {
+    fn from(v: &str) -> Self {
+        ParamValue::Text(v.to_string())
+    }
+}
 impl<const N: usize> From<[f64; N]> for ParamValue {
     fn from(v: [f64; N]) -> Self {
         ParamValue::List(v.to_vec())
@@ -155,6 +162,7 @@ impl fmt::Display for ParamValue {
             ParamValue::Bool(b) => write!(f, "{b}"),
             ParamValue::Number(v) => write!(f, "{v}"),
             ParamValue::List(v) => write!(f, "{v:?}"),
+            ParamValue::Text(v) => write!(f, "{v}"),
             ParamValue::Auto => write!(f, "auto"),
         }
     }
@@ -162,7 +170,8 @@ impl fmt::Display for ParamValue {
 
 impl FromStr for ParamValue {
     type Err = String;
-    /// `true`, `false`, `auto`, a number, or numbers separated by commas.
+    /// `true`, `false`, `auto`, a number, numbers separated by commas, or a
+    /// name of letters.
     fn from_str(s: &str) -> std::result::Result<Self, String> {
         let number = |v: &str| {
             v.trim()
@@ -178,6 +187,10 @@ impl FromStr for ParamValue {
                 .map(number)
                 .collect::<std::result::Result<_, _>>()
                 .map(ParamValue::List),
+            // `inf` and `nan` are numbers, which the checks of a constant refuse
+            _ if number(s).is_err() && !s.is_empty() && s.chars().all(char::is_alphabetic) => {
+                Ok(ParamValue::Text(s.to_string()))
+            }
             _ => number(s).map(ParamValue::Number),
         }
     }
@@ -211,8 +224,14 @@ macro_rules! variants {
         ///
         /// A version brings its network, its target mechanism and its loss. The
         /// model sizes, the optimiser, the training budget and the scores are
-        /// the detector's own and the same for every version. All of them are
-        /// written from the papers, not from released code.
+        /// the detector's own and the same for every version.
+        ///
+        /// The Python package wrote every version from its paper, not from
+        /// the authors' code, and this crate follows the Python package, not
+        /// the papers. Several versions leave out or change a part of their
+        /// paper (an action input, a planner, a term of a loss); the page
+        /// `docs/variants.md` of the Python package says which, and the
+        /// anomaly scores are the detector's, not the papers'.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[non_exhaustive]
         pub enum Variant {
@@ -316,6 +335,37 @@ variants! {
     Dpc = "dpc",
     /// The S-JEPA of arXiv:2611.39990: a conditional denoiser as predictor.
     ScoreJepa = "scorejepa",
+    /// GLIMPSE (arXiv:2612.22218): hidden samples are replaced at the input;
+    /// latent prediction and reconstruction of the samples together.
+    Glimpse = "glimpse",
+    /// DecJEPA (arXiv:2612.18609): I-JEPA with a cosine loss, a context with
+    /// some frequencies removed and a decoder of the window.
+    DecJepa = "decjepa",
+    /// Stroke-JEPA (arXiv:2612.18513), fine level only: a causal encoder
+    /// predicts the next patch in a copy that reads the whole window.
+    StrokeJepa = "strokejepa",
+    /// LeWorldModel with temporal discrimination and difficulty prediction
+    /// (arXiv:2612.16728).
+    TdCare = "tdcare",
+    /// INTACT (arXiv:2607.26056) carried over to series without actions: the
+    /// change from one patch to the next stands in for the action. Not the
+    /// paper's model.
+    Intact4Od = "intact-4od-jepa",
+    /// AdaJEPA (arXiv:2606.32026): trained like `straight`; keeps learning
+    /// from the series while it scores it.
+    AdaJepa = "adajepa",
+    /// ReWorldModel (arXiv:2612.34388) without its planner: the predictor
+    /// also predicts the previous patch.
+    ReWm = "rewm",
+    /// MIGReg (arXiv:2612.32733): LeWorldModel with a test in subspaces that
+    /// do not overlap, along rotated orthonormal frames.
+    MigReg = "migreg",
+    /// AP-JEPA (arXiv:2612.24874): a diagonal predictor in closed form and
+    /// PairSIGReg.
+    ApJepa = "apjepa",
+    /// PhaseJEPA (arXiv:2612.26644): complex latents per channel; the
+    /// predictor is a rotation by learned frequencies.
+    PhaseJepa = "phasejepa",
 }
 
 impl Variant {
@@ -337,11 +387,12 @@ impl Variant {
     }
 
     /// Whether the depth of the network depends on `pred_layers`: the versions
-    /// that hide patches, and SC-JEPA.
+    /// that hide patches, SC-JEPA and Stroke-JEPA.
     pub(crate) fn has_predictor(self) -> bool {
         use Variant::{
-            CfJepa, Dpc, Hepa, LeNepa, LeWm, LindJepa, LogCosh, MidJepa, MotionJepa, Sadl,
-            ScoreJepa, Straight, SubJepa, SvReg,
+            AdaJepa, ApJepa, CfJepa, Dpc, Hepa, Intact4Od, LeNepa, LeWm, LindJepa, LogCosh,
+            MidJepa, MigReg, MotionJepa, PhaseJepa, ReWm, Sadl, ScoreJepa, Straight, SubJepa,
+            SvReg, TdCare,
         };
         !matches!(
             self,
@@ -359,6 +410,13 @@ impl Variant {
                 | Straight
                 | SubJepa
                 | SvReg
+                | TdCare
+                | Intact4Od
+                | AdaJepa
+                | ReWm
+                | MigReg
+                | ApJepa
+                | PhaseJepa
         )
     }
 
@@ -427,15 +485,15 @@ mod tests {
 
     #[test]
     fn variant_lists() {
-        assert_eq!(Variant::ALL.len(), 37);
+        assert_eq!(Variant::ALL.len(), 47);
         assert_eq!(Variant::stable().count(), 16);
-        assert_eq!(Variant::experimental().count(), 21);
+        assert_eq!(Variant::experimental().count(), 31);
         for (name, v) in Variant::ALL {
             assert_eq!(name.parse::<Variant>().unwrap(), *v);
             assert_eq!(serde_json::to_string(v).unwrap(), format!("{name:?}"));
         }
         let err = "jepa".parse::<Variant>().unwrap_err();
-        assert!(err.contains("lejepa") && err.contains("scorejepa"));
+        assert!(err.contains("lejepa") && err.contains("phasejepa"));
     }
 
     #[test]
@@ -450,6 +508,18 @@ mod tests {
         assert_eq!("0.5,2".parse(), Ok(ParamValue::List(vec![0.5, 2.0])));
         assert_eq!("3".parse(), Ok(ParamValue::Number(3.0)));
         assert_eq!("auto".parse(), Ok(ParamValue::Auto));
-        assert!("x".parse::<ParamValue>().is_err());
+        assert_eq!("action".parse(), Ok(ParamValue::Text("action".into())));
+        assert!("nan"
+            .parse::<ParamValue>()
+            .is_ok_and(|v| matches!(v, ParamValue::Number(_))));
+        assert!("1x".parse::<ParamValue>().is_err());
+        assert!("".parse::<ParamValue>().is_err());
+        // a name survives the way through a stored detector
+        let text = serde_json::to_string(&ParamValue::from("paper")).unwrap();
+        assert_eq!(text, "\"paper\"");
+        assert_eq!(
+            serde_json::from_str::<ParamValue>(&text).unwrap(),
+            "paper".into()
+        );
     }
 }

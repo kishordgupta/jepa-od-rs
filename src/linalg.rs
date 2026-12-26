@@ -220,22 +220,40 @@ pub(crate) fn mahalanobis(diff: &[f64], precision: &[f64]) -> f64 {
 /// The orthonormal factor (rows, cols) of a QR decomposition by Householder
 /// reflections, with LAPACK's signs.
 pub(crate) fn qr_q(a: &[f32], rows: usize, cols: usize) -> Vec<f32> {
-    let mut m: Vec<f64> = a.iter().map(|&v| f64::from(v)).collect();
+    let a: Vec<f64> = a.iter().map(|&v| f64::from(v)).collect();
+    let (q, _) = qr(&a, rows, cols);
+    q.into_iter().map(|v| v as f32).collect()
+}
+
+/// QR decomposition of `a` (rows, cols) by Householder reflections as LAPACK
+/// makes them: the orthonormal factor (rows, cols), the diagonal of the
+/// triangular one, and the number of reflections (the determinant of a square
+/// factor is -1 to that power).
+pub(crate) fn qr(a: &[f64], rows: usize, cols: usize) -> (Vec<f64>, Diagonal) {
+    let mut m = a.to_vec();
     let mut reflectors = Vec::with_capacity(cols);
+    let mut diagonal = Diagonal {
+        values: Vec::with_capacity(cols),
+        reflections: 0,
+    };
     for c in 0..cols {
         let alpha = m[c * cols + c];
-        let norm = (c..rows)
-            .map(|r| m[r * cols + c].powi(2))
-            .sum::<f64>()
-            .sqrt();
+        let below = (c + 1..rows).map(|r| m[r * cols + c].powi(2)).sum::<f64>();
+        // LAPACK leaves a column alone that is zero below the diagonal
+        if below == 0.0 {
+            reflectors.push((Vec::new(), 0.0));
+            diagonal.values.push(alpha);
+            continue;
+        }
+        let norm = (alpha * alpha + below).sqrt();
         let beta = if alpha > 0.0 { -norm } else { norm };
         let mut v: Vec<f64> = (c..rows).map(|r| m[r * cols + c]).collect();
         v[0] -= beta;
         let vv = v.iter().map(|x| x * x).sum::<f64>();
-        if vv > 0.0 {
-            reflect(&mut m, cols, c, &v, vv);
-        }
+        reflect(&mut m, cols, c, &v, vv);
         reflectors.push((v, vv));
+        diagonal.values.push(beta);
+        diagonal.reflections += 1;
     }
     let mut q = vec![0.0; rows * cols];
     (0..cols).for_each(|i| q[i * cols + i] = 1.0);
@@ -244,7 +262,13 @@ pub(crate) fn qr_q(a: &[f32], rows: usize, cols: usize) -> Vec<f32> {
             reflect(&mut q, cols, c, v, *vv);
         }
     }
-    q.into_iter().map(|v| v as f32).collect()
+    (q, diagonal)
+}
+
+/// What [`qr`] says about the triangular factor.
+pub(crate) struct Diagonal {
+    pub values: Vec<f64>,
+    pub reflections: usize,
 }
 
 /// Apply `I - 2 v v' / vv` to the rows of `m` from `start` on.

@@ -440,7 +440,7 @@ impl TsFitted {
         let (len, tokens) = (config.patch_len, config.n_tokens());
 
         let rows = |r: Range<usize>| series.windows(r.map(|i| i * config.step));
-        let sink = |range: Range<usize>, raw: Raw| {
+        let mut sink = |range: Range<usize>, raw: Raw| {
             let per_window = raw.errors.len() / range.len();
             let starts: Vec<usize> = range.map(|i| i * config.step).collect();
             if want_pred {
@@ -468,15 +468,36 @@ impl TsFitted {
             Ok(())
         };
         let count = series.n_windows(config.step);
-        Self::run(
-            &*self.net,
-            &self.store,
-            &self.masks,
-            config,
-            count,
-            rows,
-            sink,
-        )?;
+        let net = &*self.net;
+        match net.adapt_every() {
+            None => Self::run(net, &self.store, &self.masks, config, count, rows, sink)?,
+            // A version that keeps learning from the series: its windows are
+            // read in the order of time, each is scored with the weights of
+            // the moment, and after every so many new patches the newest
+            // window gives an update. The fitted weights are not touched.
+            Some(every) => {
+                let stride = config.patch_len.div_ceil(config.step) * every;
+                let mut store = self.store.clone();
+                let mut at = 0;
+                while at < count {
+                    let n = (count - at).min(stride - at % stride);
+                    let shifted = |r: Range<usize>| r.start + at..r.end + at;
+                    Self::run(
+                        net,
+                        &store,
+                        &self.masks,
+                        config,
+                        n,
+                        |r| rows(shifted(r)),
+                        |r, raw| sink(shifted(r), raw),
+                    )?;
+                    at += n;
+                    if at.is_multiple_of(stride) {
+                        net.adapt(&mut store, &rows(at - 1..at))?;
+                    }
+                }
+            }
+        }
 
         let (pred, embed, window) = (pred.finish(), embed.finish(), window.finish());
         let window_scale = windows.map_or(
@@ -610,8 +631,12 @@ impl TsFitted {
         Ok((fitted, rng))
     }
 
-    /// Width of the embeddings: the codes of SC-JEPA have their own.
+    /// Width of the embeddings: the codes of SC-JEPA have their own, and so
+    /// have the modes of PhaseJEPA.
     pub(crate) fn embedding_dim(&self, config: &TsJepaConfig) -> usize {
+        if let Some(dim) = self.net.embedding_dim() {
+            return dim;
+        }
         let codes = self
             .store
             .entries

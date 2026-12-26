@@ -340,6 +340,22 @@ fn wrong_options_are_errors() {
     assert!(param(Variant::LpJepa, "p", 3.into()).contains("must be 1 or 2"));
     assert!(param(Variant::CfJepa, "crop_ratio", [0.9, 0.1].into()).contains("crop_ratio"));
     assert!(param(Variant::MadJepa, "shift", [0.9, 0.1, 3.0].into()).contains("no value"));
+    // the constants of the versions added after jepa-od 0.9.0
+    let intact = Variant::Intact4Od;
+    assert!(param(intact, "pred_score", "other".into()).contains("must be one of"));
+    assert!(param(intact, "pred_score", 1.into()).contains("no value"));
+    assert!(param(intact, "head_width", "wide".into()).contains("no value"));
+    assert!(param(intact, "head_width", 0.into()).contains("at least 1"));
+    assert!(param(Variant::PhaseJepa, "pred_score", "action".into()).contains("must be one of"));
+    assert!(param(Variant::PhaseJepa, "freq_min", 0.into()).contains("freq_min <= freq_max"));
+    assert!(param(Variant::PhaseJepa, "n_pairs", 0.into()).contains("at least 1"));
+    assert!(param(Variant::MigReg, "subspace_dim", 5.into()).contains("must divide d_model"));
+    assert!(param(Variant::MigReg, "n_bases", 0.into()).contains("at least 1"));
+    assert!(param(Variant::AdaJepa, "adapt_lr", (-1.0).into()).contains("must not be negative"));
+    assert!(param(Variant::AdaJepa, "buffer", 0.into()).contains("at least 1"));
+    assert!(param(Variant::TdCare, "hard_share", 2.into()).contains("between 0 and 1"));
+    assert!(param(Variant::DecJepa, "dec_layers", 0.into()).contains("at least 1"));
+    assert!(param(Variant::DecJepa, "cutoff", [0.1].into()).contains("no value"));
 
     let mut c = small_tjepa();
     c.ctx_share = (0.5, 0.2);

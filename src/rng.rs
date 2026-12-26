@@ -149,6 +149,27 @@ impl TorchRng {
         data
     }
 
+    /// `torch.randn(n, dtype=torch.float64)`.
+    pub fn randn_f64(&mut self, n: usize) -> Vec<f64> {
+        if n < 16 {
+            return (0..n).map(|_| self.normal_f64()).collect();
+        }
+        let mut data: Vec<f64> = (0..n).map(|_| self.uniform_f64()).collect();
+        let mut start = 0;
+        while start + 16 <= n {
+            box_muller_block_f64(&mut data[start..start + 16]);
+            start += 16;
+        }
+        if !n.is_multiple_of(16) {
+            let tail = &mut data[n - 16..];
+            for v in tail.iter_mut() {
+                *v = self.uniform_f64();
+            }
+            box_muller_block_f64(tail);
+        }
+        data
+    }
+
     fn normal_f64(&mut self) -> f64 {
         if let Some(v) = self.cached_normal.take() {
             return v;
@@ -200,6 +221,17 @@ fn box_muller_block(data: &mut [f32]) {
         let u2 = data[j + 8];
         let radius = (-2.0 * u1.ln()).sqrt();
         let theta = (2.0 * PI * f64::from(u2)) as f32;
+        data[j] = radius * theta.cos();
+        data[j + 8] = radius * theta.sin();
+    }
+}
+
+fn box_muller_block_f64(data: &mut [f64]) {
+    for j in 0..8 {
+        let u1 = 1.0 - data[j];
+        let u2 = data[j + 8];
+        let radius = (-2.0 * u1.ln()).sqrt();
+        let theta = 2.0 * PI * u2;
         data[j] = radius * theta.cos();
         data[j + 8] = radius * theta.sin();
     }

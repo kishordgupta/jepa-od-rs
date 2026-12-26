@@ -8,6 +8,37 @@ called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+The ten JEPA versions that jepa-od added up to 0.12.0.
+
+### Added
+
+- The ten JEPA versions that jepa-od added in 0.10.0 to 0.12.0, all
+  experimental: `glimpse`, `decjepa`, `strokejepa`, `tdcare`,
+  `intact-4od-jepa`, `adajepa`, `rewm`, `migreg`, `apjepa` and `phasejepa`.
+  Their references were made with jepa-od 0.12.0.
+- `adajepa` keeps learning from the series it scores. Its scoring reads the
+  windows one after the other and is slower than that of the other versions.
+- `ParamValue::Text` for constants that are names, such as `pred_score` of
+  `intact-4od-jepa` and `phasejepa`; on the command line, `--set
+  variant_params.pred_score=action`.
+- The word `auto` for a constant that a version can choose itself, in a JSON
+  file and on the command line.
+
+### Changed
+
+- `ParamValue` has a new variant, `Text`: a `match` on it without a wildcard
+  arm no longer compiles.
+
+### Fixed
+
+- `subjepa` with `subspace_dim` equal to `d_model`: the last direction of the
+  subspace had the opposite sign of the Python package's.
+
+Not taken over from jepa-od 0.12.0: its new default `score`, `multiscale`. The
+default here is still `pred`.
+
 ## [0.1.0] - 2026-12-15
 
 First release, a port of [jepa-od](https://github.com/kishordgupta/jepa-od)
@@ -27,5 +58,6 @@ First release, a port of [jepa-od](https://github.com/kishordgupta/jepa-od)
 - The command-line program `jepa-od` (feature `cli`) with the commands `fit`,
   `score`, `evaluate`, `variants` and `defaults`.
 
-[Unreleased]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/kishordgupta/jepa-od-rs/releases/tag/v0.1.0

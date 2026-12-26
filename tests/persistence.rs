@@ -5,8 +5,8 @@ mod common;
 
 use common::{series, small_jepa, small_tjepa, small_ts, table};
 use jepa_od_rs::{
-    AnyDetector, Detector, JepaConfig, JepaOd, ModelError, OdError, Score, TJepaConfig, TJepaOd,
-    TsJepaConfig, TsJepaOd, Variant,
+    AnyDetector, Detector, JepaConfig, JepaOd, ModelError, OdError, ParamValue, Score, TJepaConfig,
+    TJepaOd, TsJepaConfig, TsJepaOd, Variant,
 };
 
 fn ts_bytes(config: TsJepaConfig) -> (TsJepaOd, Vec<u8>) {
@@ -40,6 +40,32 @@ fn every_version_survives_storing() {
             );
         }
         assert_eq!(e.to_bytes().unwrap().len(), bytes.len(), "{name}");
+    }
+}
+
+/// Constants that are names, or that set the size of a part of the network.
+#[test]
+fn constants_of_a_version_survive_storing() {
+    let cases: [(Variant, &str, ParamValue); 4] = [
+        (Variant::Intact4Od, "pred_score", "action".into()),
+        (Variant::PhaseJepa, "pred_score", "paper".into()),
+        (Variant::Intact4Od, "head_width", 24.into()),
+        (Variant::DecJepa, "dec_layers", 3.into()),
+    ];
+    for (variant, name, value) in cases {
+        let (d, bytes) = ts_bytes(TsJepaConfig {
+            variant,
+            variant_params: [(name.to_string(), value)].into(),
+            epochs: 1,
+            ..small_ts()
+        });
+        let e = TsJepaOd::from_bytes(&bytes).unwrap_or_else(|e| panic!("{variant} {name}: {e}"));
+        assert_eq!(e.config(), d.config(), "{variant} {name}");
+        assert_eq!(
+            d.decision_function(&series(60)),
+            e.decision_function(&series(60)),
+            "{variant} {name}"
+        );
     }
 }
 
