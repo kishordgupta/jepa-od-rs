@@ -95,6 +95,11 @@ A token is a feature of a row or a patch of `patch_len` timestamps. `window` sui
 longer than a patch and is blunt on single points; the others are the opposite. A fit with `window` or
 `multiscale` allows all five scores to be read with `set_score`, each with a threshold of its own.
 
+The default is `combined` for `JepaOd` and `TJepaOd` and `multiscale` for `TsJepaOd`, as in jepa-od 0.12;
+up to version 0.2 of this crate it was `pred` for `TsJepaOd`. Two constants of `variant_params` act on
+`pred` and `combined` only and have no effect with the default: `pred_score` of `intact-4od-jepa` and
+`phasejepa`, and `score_levels` of `scorejepa`.
+
 ## JEPA versions
 
 `variant` selects the recipe that trains the network of `TsJepaOd`. Sixteen versions are stable:
@@ -153,9 +158,7 @@ What to expect beyond the tests:
   PyTorch has changed.
 
 Deliberate differences: every `fit` starts from the seed, also the second one of the same detector;
-`set_score` changes the threshold together with the score; input that is not finite is an error. The
-default `score` of `TsJepaOd` is `pred`, as in jepa-od up to 0.11; jepa-od 0.12 made `multiscale` its
-default.
+`set_score` changes the threshold together with the score; input that is not finite is an error.
 
 ## Speed
 
@@ -165,15 +168,18 @@ cores and PyTorch 2.15 on the CPU. Series: 5,000 timestamps with 3 channels. Row
 
 | detector | fit, Python | fit, Rust | score, Python | score, Rust | AUC, Python | AUC, Rust | difference |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `TsJepaOd`, `lejepa` (default) | 4.9 s | 2.2 s | 696 ms | 147 ms | 0.932 | 0.932 | 2e-06 |
-| `TsJepaOd`, `ijepa` | 2.3 s | 1.4 s | 710 ms | 161 ms | 0.937 | 0.937 | 4e-06 |
-| `TsJepaOd`, `lewm` | 1.7 s | 1.3 s | 169 ms | 22 ms | 0.983 | 0.983 | 1e-06 |
+| `TsJepaOd`, `lejepa`, `pred` score | 4.9 s | 2.2 s | 696 ms | 147 ms | 0.932 | 0.932 | 2e-06 |
+| `TsJepaOd`, `ijepa`, `pred` score | 2.3 s | 1.4 s | 710 ms | 161 ms | 0.937 | 0.937 | 4e-06 |
+| `TsJepaOd`, `lewm`, `pred` score | 1.7 s | 1.3 s | 169 ms | 22 ms | 0.983 | 0.983 | 1e-06 |
 | `TsJepaOd`, `vicreg`, window score | 3.6 s | 2.5 s | 678 ms | 377 ms | 0.961 | 0.961 | 2e-07 |
 | `JepaOd` (default) | 13.6 s | 12.2 s | 98 ms | 21 ms | 0.597 | 0.597 | 3e-05 |
 | `TJepaOd` (default) | 34.7 s | 30.2 s | 136 ms | 43 ms | 0.658 | 0.657 | 2e-01 |
 
-`scripts/benchmark.py` makes this table. There is no GPU support: these networks are so small that a GPU
-was several times slower than the CPU when it was tried. For large models on a GPU, use the Python package.
+`scripts/benchmark.py` makes this table. The default score of `TsJepaOd`, `multiscale`, takes longer to
+fit and to score than `pred` and is not timed here; for `lejepa` on this series its ROC AUC is 0.977 in
+both implementations and the scores differ by 5e-07. There is no GPU support: these networks are so
+small that a GPU was several times slower than the CPU when it was tried. For large models on a GPU, use
+the Python package.
 
 ## Reliability
 

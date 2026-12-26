@@ -8,6 +8,23 @@ called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- **The default `score` of `TsJepaOd` is `multiscale`; it was `pred`.** A
+  detector made without `score` gives other scores, another threshold and
+  other labels than before, for every version, as in jepa-od 0.12.0. For the
+  scores of 0.2.0 set `score` to `Score::Pred`, or `--set score=pred` on the
+  command line. A fit takes somewhat longer. Two constants act on `pred`
+  and `combined` only and need one of them to have an effect: `pred_score`
+  of `intact-4od-jepa` and `phasejepa`, and `score_levels` of `scorejepa`.
+  A stored detector keeps the score it was fitted with. A JSON file for
+  `fit --config` without `score` now means `multiscale`.
+
+### Fixed
+
+- A stored detector that names one score twice among its states is refused;
+  it was read.
+
 ## [0.2.0] - 2026-12-26
 
 The ten JEPA versions that jepa-od added up to 0.12.0.

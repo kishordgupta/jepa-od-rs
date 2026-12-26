@@ -172,6 +172,7 @@ fn edit(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
 fn lies_about_the_sizes() {
     let (_, bytes) = ts_bytes(TsJepaConfig {
         epochs: 0,
+        score: Score::Pred,
         ..small_ts()
     });
     for (from, to) in [
@@ -203,6 +204,14 @@ fn lies_about_the_sizes() {
         assert!(TsJepaOd::from_bytes(&damaged).is_err(), "{to} was accepted");
     }
     assert!(TsJepaOd::from_bytes(&edit(&bytes, r#"\"step\":1"#, r#"\"step\":2"#)).is_ok());
+
+    // a fit with the default score stores a state per score: none may be there twice
+    let (_, bytes) = ts_bytes(TsJepaConfig {
+        epochs: 0,
+        ..small_ts()
+    });
+    let twice = edit(&bytes, r#"\"score\":\"pred\""#, r#"\"score\":\"embed\""#);
+    assert!(TsJepaOd::from_bytes(&twice).is_err());
 }
 
 #[test]

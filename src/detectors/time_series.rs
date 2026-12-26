@@ -86,7 +86,10 @@ pub struct TsJepaConfig {
     /// Weight of an additional reconstruction of the patches (`lejepa` and
     /// `ijepa` only).
     pub recon_weight: f64,
-    /// The anomaly score.
+    /// The anomaly score. The default, [`Score::Multiscale`], allows all five
+    /// scores to be read after the fit; `pred_score` of `intact-4od-jepa` and
+    /// `phasejepa` and `score_levels` of `scorejepa` act on [`Score::Pred`]
+    /// and [`Score::Combined`] only.
     pub score: Score,
     /// How overlapping scores are joined.
     pub score_aggregation: Aggregation,
@@ -131,7 +134,7 @@ impl Default for TsJepaConfig {
             sigreg_slices: 128,
             ema_momentum: None,
             recon_weight: 0.0,
-            score: Score::Pred,
+            score: Score::Multiscale,
             score_aggregation: Aggregation::Mean,
             epochs: 10,
             lr: 1e-3,
