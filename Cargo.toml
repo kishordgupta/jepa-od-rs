@@ -1,6 +1,6 @@
 [package]
 name = "jepa-od-rs"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.95"
 description = "Outlier and anomaly detection with Joint-Embedding Predictive Architectures (JEPA) for time series and tabular data: a port of jepa-od"
