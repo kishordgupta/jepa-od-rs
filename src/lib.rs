@@ -21,6 +21,11 @@
 //! `random_state` give the same scores up to rounding; see the README for the
 //! exceptions.
 //!
+//! To try the time-series detector without an installation, the
+//! [demo page](https://kishordgupta.github.io/jepa-od-js/) of the JavaScript
+//! port [jepa-od-js](https://github.com/kishordgupta/jepa-od-js) finds anomalies
+//! in a CSV file in the browser.
+//!
 //! # Example
 //!
 //! ```

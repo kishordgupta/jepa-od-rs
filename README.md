@@ -23,6 +23,11 @@ from those of the training data (`embed`).
 All three implement the `Detector` trait of [pyod-rs](https://crates.io/crates/pyod-rs). The module
 `metrics` computes the nine evaluation measures of the TSB-AD benchmark.
 
+**Try it in the browser:** the [demo page](https://kishordgupta.github.io/jepa-od-js/) finds anomalies in a CSV file of yours, or in a
+sample series, without an installation. It runs
+[jepa-od-js](https://github.com/kishordgupta/jepa-od-js), the JavaScript port of the time-series detector with
+the 16 stable JEPA versions. Everything happens in the page: the file is not sent anywhere.
+
 ## Install
 
 As a library:
