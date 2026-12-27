@@ -8,6 +8,12 @@ called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- A link to the [demo page](https://kishordgupta.github.io/jepa-od-js/) of the
+  JavaScript port jepa-od-js, which runs the time-series detector in the
+  browser, in the README and in the documentation of the crate.
+
 ## [0.3.0] - 2026-12-26
 
 The default score of `TsJepaOd` follows jepa-od 0.12.0.
