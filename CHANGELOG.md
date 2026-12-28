@@ -8,6 +8,11 @@ called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
+The code is that of 0.3.0. This version brings the pages on crates.io and
+docs.rs up to date.
+
 ### Added
 
 - A link to the [demo page](https://kishordgupta.github.io/jepa-od-js/) of the
@@ -85,7 +90,8 @@ First release, a port of [jepa-od](https://github.com/kishordgupta/jepa-od)
 - The command-line program `jepa-od` (feature `cli`) with the commands `fit`,
   `score`, `evaluate`, `variants` and `defaults`.
 
-[Unreleased]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/kishordgupta/jepa-od-rs/releases/tag/v0.1.0
