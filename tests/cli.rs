@@ -241,7 +241,7 @@ fn constants_that_are_words() {
 #[test]
 fn lists_the_versions() {
     let out = ok(Path::new("."), &["variants"]);
-    assert_eq!(out.lines().count(), 47);
+    assert_eq!(out.lines().count(), 51);
     assert_eq!(out.lines().filter(|l| l.contains(" stable ")).count(), 16);
     assert!(out.contains("cov_weight=80"));
 }

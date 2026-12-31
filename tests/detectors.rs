@@ -397,6 +397,21 @@ fn wrong_options_are_errors() {
     assert!(param(Variant::TdCare, "hard_share", 2.into()).contains("between 0 and 1"));
     assert!(param(Variant::DecJepa, "dec_layers", 0.into()).contains("at least 1"));
     assert!(param(Variant::DecJepa, "cutoff", [0.1].into()).contains("no value"));
+    // the constants of the versions of jepa-od 0.14.0
+    assert!(param(Variant::L2Wm, "rank", 6.into()).contains("multiple of the 4 heads"));
+    assert!(param(Variant::L2Wm, "rank", 2.into()).contains("multiple of the 4 heads"));
+    assert!(param(Variant::L2Wm, "rank", (-4).into()).contains("whole number"));
+    assert!(param(Variant::L2Wm, "rank", "wide".into()).contains("no value"));
+    assert!(param(Variant::L2Wm, "history", 0.into()).contains("at least 1"));
+    assert!(param(Variant::L2Wm, "n_op_heads", 0.into()).contains("at least 1"));
+    assert!(param(Variant::L2Wm, "rollout", 0.into()).contains("at least 1"));
+    assert!(param(Variant::Ananke, "rollout", 0.into()).contains("at least 1"));
+    assert!(param(Variant::Atlas, "sigreg_weight", 1.into()).contains("relational_weight"));
+    let blocks = set(&|c| {
+        c.variant = Variant::Ananke;
+        (c.d_model, c.n_heads) = (18, 2);
+    });
+    assert!(blocks.contains("multiple of 4"), "{blocks}");
 
     let mut c = small_tjepa();
     c.ctx_share = (0.5, 0.2);

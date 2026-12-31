@@ -8,6 +8,18 @@ called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- The four JEPA versions that jepa-od added in 0.14.0, all experimental:
+  `pireg`, `atlas`, `l2wm` and `ananke`. `TsJepaOd` has 51 versions. Their
+  references were made with jepa-od 0.14.0.
+- `l2wm` has no Transformer and ignores `n_heads`, `n_layers`, `pred_layers`,
+  `dropout` and `encoder_norm`. `ananke` needs a `d_model` that is a multiple
+  of 4.
+
+Not taken over from jepa-od 0.13.0: the setting `constant_channels`. The rule
+here is the one that is its default there.
+
 ## [0.3.1] - 2026-12-27
 
 The code is that of 0.3.0. This version brings the pages on crates.io and

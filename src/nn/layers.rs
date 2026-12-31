@@ -87,6 +87,11 @@ impl Mlp {
         self.forward2(g, x.reshape([b * t, d]))
             .reshape([b, t, self.second.out_dim])
     }
+
+    /// The input of the second linear layer: the first one and the activation.
+    pub fn hidden(&self, g: &Graph, x: Tensor<3>) -> Tensor<3> {
+        self.act.apply(self.first.forward(g, x))
+    }
 }
 
 /// `nn.LayerNorm` over the last dimension.

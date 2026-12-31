@@ -1,5 +1,6 @@
 //! The networks and training recipes of the JEPA versions.
 
+mod ananke;
 mod apjepa;
 mod cfjepa;
 mod core;
@@ -8,6 +9,7 @@ mod dpc;
 mod ema;
 mod frames;
 mod hepa;
+mod l2wm;
 mod late;
 mod madjepa;
 mod midjepa;
@@ -509,6 +511,21 @@ pub(crate) fn default_params(v: Variant) -> Vec<(&'static str, ParamValue)> {
             ("curriculum", n(0.5)),
             ("pred_score", Text("error".into())),
         ],
+        Variant::PiReg => vec![("reg_weight", n(2.4)), ("cov_weight", n(1.0))],
+        Variant::Atlas => vec![("reg_weight", n(3.0)), ("relational_weight", n(0.1))],
+        Variant::L2Wm => vec![
+            ("reg_weight", n(3.0)),
+            ("rank", Auto),
+            ("n_op_heads", n(4.0)),
+            ("history", n(3.0)),
+            ("rollout", n(5.0)),
+        ],
+        Variant::Ananke => vec![
+            ("reg_weight", n(0.09)),
+            ("ref_batch", n(128.0)),
+            ("radial_weight", n(0.25)),
+            ("rollout", n(4.0)),
+        ],
     }
 }
 
@@ -520,7 +537,8 @@ pub(crate) fn build(variant: Variant, s: &Spec, b: &mut Builder) -> Result<Box<d
         | Variant::VicReg
         | Variant::KerJepa
         | Variant::LpJepa
-        | Variant::LambdaJepa => Box::new(shared::SharedEncoder::new(variant, s, b)?),
+        | Variant::LambdaJepa
+        | Variant::PiReg => Box::new(shared::SharedEncoder::new(variant, s, b)?),
         Variant::IJepa | Variant::VJepa => Box::new(ema::IJepa::new(variant, s, b)),
         Variant::CJepa => Box::new(ema::CJepa::new(s, b)),
         Variant::SJepa => Box::new(ema::SJepa::new(s, b)),
@@ -562,5 +580,8 @@ pub(crate) fn build(variant: Variant, s: &Spec, b: &mut Builder) -> Result<Box<d
         Variant::MigReg => Box::new(next_latent::NextLatent::new(Kind::MigReg, s, b)?),
         Variant::ApJepa => Box::new(apjepa::ApJepa::new(s, b)),
         Variant::PhaseJepa => Box::new(phasejepa::PhaseJepa::new(s, b)?),
+        Variant::Atlas => Box::new(next_latent::NextLatent::new(Kind::Atlas, s, b)?),
+        Variant::L2Wm => Box::new(l2wm::L2Wm::new(s, b)?),
+        Variant::Ananke => Box::new(ananke::Ananke::new(s, b)?),
     })
 }

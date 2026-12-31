@@ -16,7 +16,7 @@ from those of the training data (`embed`).
 
 | detector | data |
 |---|---|
-| `TsJepaOd` | univariate and multivariate time series: one score per timestamp, 47 selectable JEPA versions |
+| `TsJepaOd` | univariate and multivariate time series: one score per timestamp, 51 selectable JEPA versions |
 | `JepaOd` | rows of features: a small token Transformer trained with SIGReg (LeJEPA) or an EMA target |
 | `TJepaOd` | rows of features, trained with the recipe of T-JEPA |
 
@@ -109,7 +109,7 @@ up to version 0.2 of this crate it was `pred` for `TsJepaOd`. Two constants of `
 
 `variant` selects the recipe that trains the network of `TsJepaOd`. Sixteen versions are stable:
 `lejepa` (the default), `ijepa`, `tsjepa`, `tjepa`, `vjepa`, `vjepa21`, `cjepa`, `sjepa`, `salt`, `vicreg`,
-`kerjepa`, `lpjepa`, `lambdajepa`, `lenepa`, `lewm` and `cfjepa`. Thirty-one more are experimental and can
+`kerjepa`, `lpjepa`, `lambdajepa`, `lenepa`, `lewm` and `cfjepa`. Thirty-five more are experimental and can
 change in a minor release. The documentation of `Variant` names the paper of each, and
 `variant_params` overrides their constants.
 
@@ -130,18 +130,28 @@ Three of the versions added with jepa-od 0.10 to 0.12 behave unlike the others:
 - **`phasejepa`** has embeddings of `d_model / 2` values, one per mode, and ignores `n_heads`, `n_layers`
   and `dropout`; so does `apjepa`, whose network is a per-patch encoder alone.
 
+The four versions of jepa-od 0.14 are `pireg`, `atlas`, `l2wm` and `ananke`. Two of them have needs of
+their own:
+
+- **`l2wm`** has no Transformer: the next embedding is the present one plus an update of low rank. It
+  ignores `n_heads`, `n_layers`, `pred_layers`, `dropout` and `encoder_norm`. Its predictor learns slowly;
+  the Python package found its `pred` score no better than chance after the default 10 epochs. The
+  scores that read the embeddings do not depend on the predictor.
+- **`ananke`** needs a `d_model` that is a multiple of 4: an embedding is a set of points on
+  hyperboloids, four numbers each.
+
 ## The same scores as the Python package
 
 Initial weights, batch order, masks, projections and dropout come from PyTorch's and NumPy's random
 number generators, which this crate reproduces. The tests compare it with scores stored from the Python
-package and PyTorch 2.15: all 47 versions, untrained and trained, with all five scores, both tabular
+package and PyTorch 2.15: all 51 versions, untrained and trained, with all five scores, both tabular
 detectors, and the metrics. The references of the first 37 versions were made with jepa-od 0.9.0, those
-of the ten added since with jepa-od 0.12.0.
+of the next ten with jepa-od 0.12.0 and those of the last four with jepa-od 0.14.0.
 
 | | largest difference, in standard deviations of the score |
 |---|---|
 | untrained networks, all versions | 2e-5 |
-| trained, 43 of 47 versions and both tabular detectors | 4e-5 |
+| trained, 47 of 51 versions and both tabular detectors | 4e-5 |
 | trained `lenepa`, `sadl`, `cfjepa` | 4e-3 to 7e-2 |
 | trained `gmmjepa` | 5e-1 |
 | metrics | 1e-12 |
@@ -164,6 +174,9 @@ What to expect beyond the tests:
 
 Deliberate differences: every `fit` starts from the seed, also the second one of the same detector;
 `set_score` changes the threshold together with the score; input that is not finite is an error.
+
+Not ported: the setting `constant_channels` of jepa-od 0.13 for channels that have one value in all of
+the training data. This crate has the rule that is the default there, `amplify`.
 
 ## Speed
 

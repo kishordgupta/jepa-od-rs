@@ -460,6 +460,193 @@ pub(crate) fn correlation_loss(z: Tensor<3>) -> Tensor<1> {
     off_diagonal(corr) * (1.0 / (d * (d - 1)) as f64)
 }
 
+// ----------------------------------------------------------------------
+// terms of the versions of jepa-od 0.14
+// ----------------------------------------------------------------------
+
+/// The error function, from the series
+/// `erf(x) = 2/sqrt(pi) exp(-x^2) sum_k 2^k x^(2k+1) / (2k+1)!!`, whose terms
+/// are all positive.
+fn erf(x: f64) -> f64 {
+    let a = x.abs();
+    if a > 6.0 {
+        return x.signum();
+    }
+    let (mut term, mut sum) = (a, a);
+    let mut k = 0.0;
+    while term > sum * 1e-17 {
+        k += 1.0;
+        term *= 2.0 * a * a / (2.0 * k + 1.0);
+        sum += term;
+    }
+    x.signum() * (2.0 / std::f64::consts::PI.sqrt() * (-a * a).exp() * sum).min(1.0)
+}
+
+/// `Phi^-1(p)`, the quantile of a standard Gaussian, for `0 < p < 1`: Newton
+/// steps on the distribution function, kept inside a bracket.
+fn normal_quantile(p: f64) -> f64 {
+    let cdf = |q: f64| 0.5 * (1.0 + erf(q / std::f64::consts::SQRT_2));
+    let (mut low, mut high, mut q) = (-9.0f64, 9.0f64, 0.0f64);
+    for _ in 0..200 {
+        let gap = cdf(q) - p;
+        if gap == 0.0 {
+            return q;
+        }
+        if gap > 0.0 {
+            high = q;
+        } else {
+            low = q;
+        }
+        let density = (-0.5 * q * q).exp() / (2.0 * std::f64::consts::PI).sqrt();
+        let next = q - gap / density;
+        let next = if next > low && next < high {
+            next
+        } else {
+            0.5 * (low + high)
+        };
+        if (next - q).abs() <= 1e-15 * q.abs().max(1.0) {
+            return next;
+        }
+        q = next;
+    }
+    q
+}
+
+/// The mean of a standard Gaussian over each of its `n` cells of equal
+/// probability (ATLAS, arXiv:2609.36333, Lemma 4), `m_i = n (phi(q_(i-1)) -
+/// phi(q_i))` with `q_i = Phi^-1(i / n)` and `phi` the density; and
+/// `1 - mean_i m_i^2`.
+fn gaussian_cell_means(n: usize) -> (Vec<f32>, f64) {
+    let density = |i: usize| {
+        if i == 0 || i == n {
+            return 0.0;
+        }
+        let q = normal_quantile(i as f64 / n as f64);
+        (-0.5 * q * q).exp() / (2.0 * std::f64::consts::PI).sqrt()
+    };
+    let edges: Vec<f64> = (0..=n).map(density).collect();
+    let cells: Vec<f64> = (0..n)
+        .map(|i| n as f64 * (edges[i] - edges[i + 1]))
+        .collect();
+    let rest = 1.0 - cells.iter().map(|m| m * m).sum::<f64>() / n.max(1) as f64;
+    (cells.into_iter().map(|m| m as f32).collect(), rest)
+}
+
+/// WEMReg, Wasserstein embedding matching (ATLAS, arXiv:2609.36333, Eq. 2 and
+/// Lemma 4): the squared Wasserstein-2 distance between the projections of the
+/// `N` embeddings of a group (G, N, D) on a random unit direction and a
+/// standard Gaussian, averaged over the directions and groups. In one
+/// dimension it is a comparison of the sorted projections with the means of
+/// the cells of the Gaussian.
+pub(crate) fn wem_reg(g: &Graph, z: Tensor<3>, slices: usize, rng: &mut TorchRng) -> Tensor<1> {
+    let [groups, n, d] = z.dims();
+    let proj = project(z, unit_directions(g, d, slices, rng));
+    let (cells, rest) = gaussian_cell_means(n);
+    // the cell that every projection is compared with: that of its rank
+    let values = to_vec(proj.clone().detach());
+    let mut target = vec![0.0f32; values.len()];
+    let mut order: Vec<usize> = (0..n).collect();
+    for group in 0..groups {
+        for m in 0..slices {
+            let at = |i: usize| (group * n + i) * slices + m;
+            order.sort_by(|a, b| values[at(*a)].total_cmp(&values[at(*b)]));
+            for (rank, i) in order.iter().enumerate() {
+                target[at(*i)] = cells[rank];
+            }
+        }
+    }
+    (proj - g.tensor(target, [groups, n, slices]))
+        .square()
+        .mean()
+        + rest
+}
+
+/// (G, N, D) -> (G, N, N): Euclidean distances between the rows after every
+/// coordinate is divided by its standard deviation over the rows, divided by
+/// their mean over all pairs.
+fn scaled_distances(x: Tensor<3>, eps: f64) -> Tensor<3> {
+    let x = x.clone() / (x.var_bias(1).sqrt() + eps);
+    let sq = x.clone().square().sum_dim(2);
+    let d2 = sq.clone() + sq.swap_dims(1, 2) - x.clone().matmul(x.swap_dims(1, 2)) * 2.0;
+    // the clamp has no gradient where it acts, so a pair of equal rows passes none
+    let d = d2.clamp_min(1e-12).sqrt();
+    let mean = d.clone().mean_dim(2).mean_dim(1).clamp_min(eps);
+    d / mean
+}
+
+/// The relational term of ATLAS (arXiv:2609.36333, Eq. 3 and 9): the mean
+/// squared difference between the scaled pairwise distances of the embeddings
+/// (G, N, D) and those of an anchor representation (G, N, E) of the same
+/// samples, which gets no gradient.
+pub(crate) fn relational_loss(z: Tensor<3>, anchor: Tensor<3>) -> Tensor<1> {
+    const EPS: f64 = 1e-8;
+    if z.dims()[1] < 2 {
+        return z.sum() * 0.0;
+    }
+    (scaled_distances(z, EPS) - scaled_distances(anchor.detach(), EPS))
+        .square()
+        .mean()
+}
+
+/// The directions of [`predictive_isotropy`], (dim + count, dim): the
+/// coordinate axes, then `count` random unit vectors drawn from `seed`.
+pub(crate) fn axes_and_random_directions(dim: usize, count: usize, seed: u64) -> Vec<f32> {
+    let mut out = vec![0.0f32; dim * dim];
+    (0..dim).for_each(|i| out[i * dim + i] = 1.0);
+    let mut rows = TorchRng::new(seed).randn(count * dim);
+    for row in rows.chunks_mut(dim.max(1)) {
+        let norm = row.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
+        row.iter_mut().for_each(|v| *v /= norm);
+    }
+    out.extend(rows);
+    out
+}
+
+/// The regulariser of "On JEPA Isotropy" (arXiv:2612.47036, Eq. 4.3 and D.1)
+/// on predictions `p` (N, D), which pushes them towards a standard Gaussian.
+///
+/// First term: the squared distance between the empirical characteristic
+/// function of the centred predictions along each row of `directions` (M, D)
+/// and that of a standard Gaussian, averaged over the frequencies 0.5, 1, 1.5
+/// and 2 and over the directions. Second term, at weight `cov_weight`: the
+/// mean square of the mean of the predictions plus the mean squared difference
+/// between their covariance and the identity. The statistic is not multiplied
+/// by the number of samples.
+pub(crate) fn predictive_isotropy(
+    p: Tensor<2>,
+    directions: Tensor<2>,
+    cov_weight: f64,
+) -> Tensor<1> {
+    const FREQUENCIES: [f64; 4] = [0.5, 1.0, 1.5, 2.0];
+    let [n, d] = p.dims();
+    if n < 2 {
+        return p.sum() * 0.0;
+    }
+    let mean = p.clone().mean_dim(0);
+    let centred = p - mean.clone();
+    let proj = centred.clone().matmul(directions.transpose());
+    let cells = (proj.dims()[1] * FREQUENCIES.len()) as f64;
+    let mut gap: Option<Tensor<1>> = None;
+    for t in FREQUENCIES {
+        let angle = proj.clone() * t;
+        let re = angle.clone().cos().mean_dim(0) - (-0.5 * t * t).exp();
+        let im = angle.sin().mean_dim(0);
+        let term = (re.square() + im.square()).sum();
+        gap = Some(match gap {
+            Some(v) => v + term,
+            None => term,
+        });
+    }
+    let Some(gap) = gap else {
+        unreachable!("there are four frequencies")
+    };
+    let cov = centred.clone().transpose().matmul(centred) * (1.0 / (n - 1) as f64);
+    let eye = (0..d * d).map(|i| f32::from(i / d == i % d)).collect();
+    let eye = Tensor::<2>::from_data(TensorData::new(eye, [d, d]), &cov.device());
+    let moments = mean.square().mean() + (cov - eye).square().mean();
+    gap * (1.0 / cells) + moments * cov_weight
+}
+
 /// Constants of the supply term of SADL.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Supply {
@@ -559,6 +746,51 @@ mod tests {
                 grad[i]
             );
         }
+    }
+
+    #[test]
+    fn gaussian_cells() {
+        assert!((erf(0.5) - 0.520_499_877_813_046_5).abs() < 1e-15);
+        assert!((erf(-2.0) + 0.995_322_265_018_952_7).abs() < 1e-15);
+        assert!((normal_quantile(0.975) - 1.959_963_984_540_054).abs() < 1e-13);
+        assert!((normal_quantile(0.001) + 3.090_232_306_167_813).abs() < 1e-12);
+        assert_eq!(normal_quantile(0.5), 0.0);
+        // two cells: the means of the two halves, -+ sqrt(2 / pi)
+        let (cells, rest) = gaussian_cell_means(2);
+        let half = (2.0 / std::f64::consts::PI).sqrt();
+        assert!((f64::from(cells[1]) - half).abs() < 1e-7 && cells[0] == -cells[1]);
+        assert!((rest - (1.0 - half * half)).abs() < 1e-14);
+        // the cells have mean zero and nearly the variance of the Gaussian
+        let (cells, rest) = gaussian_cell_means(500);
+        assert!(cells.iter().sum::<f32>().abs() < 1e-3);
+        assert!(cells.windows(2).all(|w| w[0] < w[1]));
+        assert!(rest > 0.0 && rest < 0.02);
+    }
+
+    #[test]
+    fn terms_of_the_newest_versions_have_right_gradients() {
+        check_gradient([3, 9, 4], 2e-2, |g, z| {
+            wem_reg(g, z, 6, &mut TorchRng::new(3))
+        });
+        check_gradient([2, 7, 5], 2e-2, |g, z| {
+            let anchor = g.tensor(TorchRng::new(9).randn(2 * 7 * 3), [2, 7, 3]);
+            relational_loss(z, anchor)
+        });
+        check_gradient([1, 12, 4], 2e-2, |g, z| {
+            let directions = g.tensor(axes_and_random_directions(4, 5, 1), [9, 4]);
+            predictive_isotropy(z.reshape([12, 4]), directions, 1.0)
+        });
+    }
+
+    #[test]
+    fn fixed_directions_are_axes_and_unit_vectors() {
+        let d = axes_and_random_directions(3, 20, 4);
+        assert_eq!(d.len(), 23 * 3);
+        assert_eq!(&d[..9], &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+        for row in d.chunks(3) {
+            assert!((row.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1e-5);
+        }
+        assert_eq!(axes_and_random_directions(2, 0, 0), [1.0, 0.0, 0.0, 1.0]);
     }
 
     #[test]
