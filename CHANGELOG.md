@@ -8,6 +8,10 @@ called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+The four JEPA versions of jepa-od 0.14.0.
+
 ### Added
 
 - The four JEPA versions that jepa-od added in 0.14.0, all experimental:
@@ -102,7 +106,8 @@ First release, a port of [jepa-od](https://github.com/kishordgupta/jepa-od)
 - The command-line program `jepa-od` (feature `cli`) with the commands `fit`,
   `score`, `evaluate`, `variants` and `defaults`.
 
-[Unreleased]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kishordgupta/jepa-od-rs/compare/v0.1.0...v0.2.0

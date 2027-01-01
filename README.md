@@ -34,7 +34,7 @@ As a library:
 
 ```toml
 [dependencies]
-jepa-od-rs = "0.3"
+jepa-od-rs = "0.4"
 ```
 
 As a command-line program:
