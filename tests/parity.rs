@@ -36,17 +36,27 @@ fn tolerance(v: Variant) -> f64 {
 }
 
 /// The versions of jepa-od 0.9.0, whose references are in `time_series`; those
-/// added since are in `late`.
+/// added up to 0.12.0 are in `late`, those of 0.14.0 in `v014`.
 const N_FIRST: usize = 37;
+const N_LATE: usize = 47;
 
-fn check_versions(late: bool, epochs: usize, tolerance: impl Fn(Variant) -> f64) {
+/// The file with the references of the version at position `i` of
+/// [`Variant::ALL`], and the positions of all versions in that file.
+fn part(i: usize) -> (&'static str, std::ops::Range<usize>) {
+    match i {
+        0..N_FIRST => ("time_series", 0..N_FIRST),
+        N_FIRST..N_LATE => ("late", N_FIRST..N_LATE),
+        _ => ("v014", N_LATE..Variant::ALL.len()),
+    }
+}
+
+/// Fit every version whose references are in the file of the version at
+/// position `first` and compare all its scores.
+fn check_versions(first: usize, epochs: usize, tolerance: impl Fn(Variant) -> f64) {
     let data = Fixture::open("time_series");
     let (train, test) = (data.rows("train"), data.rows("test"));
-    let (f, versions) = if late {
-        (Fixture::open("late"), &Variant::ALL[N_FIRST..])
-    } else {
-        (data, &Variant::ALL[..N_FIRST])
-    };
+    let (file, range) = part(first);
+    let (f, versions) = (Fixture::open(file), &Variant::ALL[range]);
     let mut wrong = Vec::new();
     for (name, variant) in versions {
         let mut d = TsJepaOd::new(TsJepaConfig {
@@ -83,31 +93,41 @@ fn check_versions(late: bool, epochs: usize, tolerance: impl Fn(Variant) -> f64)
 
 #[test]
 fn untrained_versions() {
-    check_versions(false, 0, |_| UNTRAINED);
+    check_versions(0, 0, |_| UNTRAINED);
 }
 
 #[test]
 fn trained_versions() {
-    check_versions(false, 3, tolerance);
+    check_versions(0, 3, tolerance);
 }
 
 #[test]
 fn untrained_late_versions() {
-    check_versions(true, 0, |_| UNTRAINED);
+    check_versions(N_FIRST, 0, |_| UNTRAINED);
 }
 
 #[test]
 fn trained_late_versions() {
-    check_versions(true, 3, |_| LATE);
+    check_versions(N_FIRST, 3, |_| LATE);
+}
+
+#[test]
+fn untrained_versions_of_0_14() {
+    check_versions(N_LATE, 0, |_| UNTRAINED);
+}
+
+#[test]
+fn trained_versions_of_0_14() {
+    check_versions(N_LATE, 3, |_| LATE);
 }
 
 /// The references of the trained versions are not those of the untrained ones:
 /// the test above looks at the effect of training.
 #[test]
 fn training_changes_the_references() {
-    let (first, late) = (Fixture::open("time_series"), Fixture::open("late"));
+    let files = ["time_series", "late", "v014"].map(|name| (name, Fixture::open(name)));
     for (i, (name, _)) in Variant::ALL.iter().enumerate() {
-        let f = if i < N_FIRST { &first } else { &late };
+        let (_, f) = files.iter().find(|(file, _)| *file == part(i).0).unwrap();
         let (before, after) = (
             f.values(&format!("{name}/0/pred")),
             f.values(&format!("{name}/3/pred")),
@@ -279,6 +299,120 @@ fn late_version_options() {
     for (name, config) in cases {
         let mut d = TsJepaOd::new(config);
         d.fit(&train).unwrap();
+        for (s, score) in Score::ALL {
+            d.set_score(score).unwrap();
+            let got = d.decision_function(&test).unwrap();
+            let off = deviation(&got, &f.values(&format!("option/{name}/{s}")));
+            if off > LATE {
+                wrong.push(format!("{name}, score {s}: off by {off:.1e}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Constants of the versions of jepa-od 0.14.0 that change the loss, the
+/// network or the rollouts.
+#[test]
+fn options_of_the_versions_of_0_14() {
+    let data = Fixture::open("time_series");
+    let (train, test) = (data.rows("train"), data.rows("test"));
+    let f = Fixture::open("v014");
+    let with = |variant: Variant, params: &[(&str, ParamValue)]| TsJepaConfig {
+        variant,
+        epochs: 2,
+        score: Score::Multiscale,
+        variant_params: params
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect(),
+        ..small_ts()
+    };
+    let cases = [
+        (
+            "pireg-weights",
+            TsJepaConfig {
+                sigreg_slices: 5,
+                ..with(
+                    Variant::PiReg,
+                    &[("reg_weight", 8.0.into()), ("cov_weight", 0.25.into())],
+                )
+            },
+        ),
+        (
+            "atlas-plain",
+            with(Variant::Atlas, &[("relational_weight", 0.0.into())]),
+        ),
+        (
+            "atlas-relational",
+            with(
+                Variant::Atlas,
+                &[
+                    ("reg_weight", 0.5.into()),
+                    ("relational_weight", 2.0.into()),
+                ],
+            ),
+        ),
+        (
+            "l2wm-operator",
+            TsJepaConfig {
+                d_model: 18,
+                ..with(
+                    Variant::L2Wm,
+                    &[
+                        ("rank", 6.into()),
+                        ("n_op_heads", 4.into()),
+                        ("history", 2.into()),
+                        ("rollout", 3.into()),
+                    ],
+                )
+            },
+        ),
+        (
+            "l2wm-long",
+            TsJepaConfig {
+                lr: 5e-3,
+                ..with(
+                    Variant::L2Wm,
+                    &[("history", 1.into()), ("rollout", 20.into())],
+                )
+            },
+        ),
+        (
+            "ananke-rollout",
+            with(
+                Variant::Ananke,
+                &[
+                    ("rollout", 2.into()),
+                    ("radial_weight", 1.0.into()),
+                    ("ref_batch", 32.into()),
+                ],
+            ),
+        ),
+        (
+            "ananke-long",
+            TsJepaConfig {
+                encoder_norm: Some(true),
+                lr: 5e-3,
+                ..with(Variant::Ananke, &[("rollout", 30.into())])
+            },
+        ),
+        (
+            "ananke-rates",
+            TsJepaConfig {
+                lr: 2e-2,
+                epochs: 8,
+                ..with(Variant::Ananke, &[("radial_weight", 4.0.into())])
+            },
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, config) in cases {
+        let mut d = TsJepaOd::new(config);
+        if let Err(e) = d.fit(&train) {
+            wrong.push(format!("{name}: {e}"));
+            continue;
+        }
         for (s, score) in Score::ALL {
             d.set_score(score).unwrap();
             let got = d.decision_function(&test).unwrap();

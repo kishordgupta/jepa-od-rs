@@ -17,20 +17,20 @@ use std::sync::OnceLock;
 
 /// Positions and the causal Transformer.
 #[derive(Debug, Clone)]
-struct Backbone {
+pub(super) struct Backbone {
     pos: Id,
     body: Stack,
 }
 
 impl Backbone {
-    fn new(b: &mut Builder, s: &Spec) -> Self {
+    pub(super) fn new(b: &mut Builder, s: &Spec) -> Self {
         Backbone {
             pos: b.randn("pos", &[s.n_tokens, s.d_model], 0.02),
             body: Stack::new(b, "backbone", s.encoder(), s.encoder_norm),
         }
     }
 
-    fn forward(&self, g: &Graph, z: Tensor<3>) -> Tensor<3> {
+    pub(super) fn forward(&self, g: &Graph, z: Tensor<3>) -> Tensor<3> {
         let t = z.dims()[1];
         let z = z + g.get::<2>(self.pos).unsqueeze();
         self.body.masked(g, z, Some(causal_mask(g, t)))
@@ -159,6 +159,7 @@ pub(super) enum Kind {
     Ada,
     ReWm,
     MigReg,
+    Atlas,
 }
 
 /// A three-layer MLP with one logit: `nn.Sequential(Linear, GELU, Linear, GELU,
@@ -255,7 +256,7 @@ impl Operator {
 }
 
 /// A whole number of at least `min` among the constants of a version.
-fn whole(p: &Params, name: &str, min: usize) -> Result<usize> {
+pub(super) fn whole(p: &Params, name: &str, min: usize) -> Result<usize> {
     let v = p.num(name);
     if v.is_finite() && v >= min as f64 {
         Ok(v as usize)
@@ -403,6 +404,12 @@ enum Extra {
         bases: usize,
         weight: f64,
         frame: OnceLock<Vec<f32>>,
+    },
+    /// ATLAS: WEMReg in place of SIGReg, and the pairwise distances of the
+    /// embeddings pulled to those of the hidden layer of the per-patch encoder.
+    Anchored {
+        /// WEMReg, the relational term.
+        weights: [f64; 2],
     },
 }
 
@@ -565,6 +572,9 @@ impl NextLatent {
                     frame: OnceLock::new(),
                 }
             }
+            Kind::Atlas => Extra::Anchored {
+                weights: ["reg_weight", "relational_weight"].map(|n| p.num(n)),
+            },
         };
         let head = head.unwrap_or_else(|| Linear::new(b, "head", d, d - d_lin));
         Ok(NextLatent {
@@ -806,6 +816,18 @@ impl Version for NextLatent {
                     .matmul(g.tensor(directions, [d, m]))
                     .reshape([t, b, m]);
                 (l.clone() + regs::epps_pulley(proj) * *weight, l)
+            }
+            Extra::Anchored { weights } => {
+                let l = mse(pred, next);
+                // both terms over the batch at every patch position
+                let per_position = z.swap_dims(0, 1);
+                let reg = regs::wem_reg(g, per_position.clone(), self.slices, step.rng);
+                let mut total = l.clone() + reg * weights[0];
+                if weights[1] > 0.0 {
+                    let anchor = self.tokenizer.hidden(g, x).swap_dims(0, 1);
+                    total = total + regs::relational_loss(per_position, anchor) * weights[1];
+                }
+                (total, l)
             }
         };
         Loss { total, pred }

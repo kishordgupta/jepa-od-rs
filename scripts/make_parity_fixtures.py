@@ -4,13 +4,15 @@ Fits the detectors of jepa-od on small synthetic data and stores their scores,
 so that the Rust tests can check that the same options and the same seed give
 the same numbers. Run it with the Python package installed:
 
-    pip install jepa-od==0.12.0 safetensors
+    pip install jepa-od==0.14.0 safetensors
     python scripts/make_parity_fixtures.py [part ...]
 
-The parts are ``time_series``, ``late``, ``tabular`` and ``metrics``; all of
-them without an argument. ``time_series`` holds the 37 versions of jepa-od
-0.9.0 and was made with that release; ``late`` holds the ten versions added
-up to 0.12.0. The versions that made the stored files are in their metadata.
+The parts are ``time_series``, ``late``, ``v014``, ``tabular`` and
+``metrics``; all of them without an argument. ``time_series`` holds the 37
+versions of jepa-od 0.9.0 and was made with that release; ``late`` holds the
+ten versions added up to 0.12.0 and was made with that one; ``v014`` holds
+the four versions of 0.14.0. The versions that made the stored files are in
+their metadata.
 """
 
 import os
@@ -27,8 +29,9 @@ import jepa_od
 from jepa_od import JEPAOD, TJEPAOD, TSJEPAOD, VARIANTS
 from jepa_od.metrics import acf_window, ts_metrics
 
-# the versions of jepa-od 0.9.0; the later ones are in a file of their own
+# the versions of jepa-od 0.9.0 and those up to 0.12.0; the later ones are in files of their own
 N_FIRST = 37
+N_LATE = 47
 
 OUT = Path(__file__).resolve().parent.parent / 'tests' / 'fixtures'
 SCORES = ('pred', 'embed', 'combined', 'window', 'multiscale')
@@ -105,13 +108,13 @@ def time_series():
 
 
 def late():
-    """The versions added after jepa-od 0.9.0, with the data of ``time_series``."""
+    """The versions added after jepa-od 0.9.0 and up to 0.12.0, with the data of ``time_series``."""
     from jepa_od._regs import rotated_orthogonal_frame
 
     train, test = series(300, 0), series(90, 1)
     test[50:54] += 3.0
     out = {}
-    for variant in VARIANTS[N_FIRST:]:
+    for variant in VARIANTS[N_FIRST:N_LATE]:
         for epochs in (0, 3):
             fit_version(out, f'{variant}/{epochs}', train, test, variant=variant, epochs=epochs)
     # constants that change the score or the network
@@ -132,6 +135,37 @@ def late():
         for n_bases in (2, 4):
             out[f'frame/{d}/{n_bases}'] = rotated_orthogonal_frame(d, n_bases).numpy().reshape(-1)
     save_file(out, OUT / 'late.safetensors', metadata=meta())
+
+
+def v014():
+    """The four versions of jepa-od 0.14.0, with the data of ``time_series``."""
+    train, test = series(300, 0), series(90, 1)
+    test[50:54] += 3.0
+    out = {}
+    for variant in VARIANTS[N_LATE:]:
+        for epochs in (0, 3):
+            fit_version(out, f'{variant}/{epochs}', train, test, variant=variant, epochs=epochs)
+    # constants that change the loss, the network or the rollouts
+    options = {
+        'pireg-weights': dict(
+            variant='pireg', sigreg_slices=5, variant_params={'reg_weight': 8.0, 'cov_weight': 0.25}
+        ),
+        'atlas-plain': dict(variant='atlas', variant_params={'relational_weight': 0.0}),
+        'atlas-relational': dict(variant='atlas', variant_params={'reg_weight': 0.5, 'relational_weight': 2.0}),
+        'l2wm-operator': dict(
+            variant='l2wm', d_model=18, variant_params={'rank': 6, 'n_op_heads': 4, 'history': 2, 'rollout': 3}
+        ),
+        'l2wm-long': dict(variant='l2wm', lr=5e-3, variant_params={'history': 1, 'rollout': 20}),
+        'ananke-rollout': dict(
+            variant='ananke', variant_params={'rollout': 2, 'radial_weight': 1.0, 'ref_batch': 32}
+        ),
+        'ananke-long': dict(variant='ananke', encoder_norm=True, lr=5e-3, variant_params={'rollout': 30}),
+        # long enough for the two rates of the log radii to move apart
+        'ananke-rates': dict(variant='ananke', lr=2e-2, epochs=8, variant_params={'radial_weight': 4.0}),
+    }
+    for name, kw in options.items():
+        fit_version(out, f'option/{name}', train, test, **{'epochs': 2, **kw})
+    save_file(out, OUT / 'v014.safetensors', metadata=meta())
 
 
 def tabular():
@@ -191,6 +225,6 @@ def metrics():
 if __name__ == '__main__':
     os.environ.setdefault('OMP_NUM_THREADS', '1')
     OUT.mkdir(parents=True, exist_ok=True)
-    parts = {'time_series': time_series, 'late': late, 'tabular': tabular, 'metrics': metrics}
+    parts = {'time_series': time_series, 'late': late, 'v014': v014, 'tabular': tabular, 'metrics': metrics}
     for part in sys.argv[1:] or parts:
         parts[part]()

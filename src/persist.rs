@@ -428,6 +428,7 @@ impl TsJepaOd {
             Variant::CfJepa,
             Variant::ApJepa,
             Variant::PhaseJepa,
+            Variant::L2Wm,
         ];
         if !flat.contains(&c.variant) {
             sizes.push((c.n_layers, d));
@@ -445,7 +446,11 @@ impl TsJepaOd {
                     "head_width",
                     "dec_layers",
                 ];
-                if structural.contains(&name.as_str()) {
+                if c.variant == Variant::L2Wm && ["rank", "history"].contains(&name.as_str()) {
+                    // layers of history * d_model inputs and of rank^2 outputs
+                    let v = *v as usize;
+                    sizes.push((v.saturating_mul(if name == "rank" { v } else { d }), d));
+                } else if structural.contains(&name.as_str()) {
                     sizes.push((
                         *v as usize,
                         d.min(h.n_features.saturating_mul(c.patch_len)).max(1),

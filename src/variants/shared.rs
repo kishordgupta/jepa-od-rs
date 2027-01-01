@@ -8,7 +8,8 @@ use crate::masks::{MaskSet, Pick};
 use crate::nn::layers::{layer_norm, LayerNorm, Linear};
 use crate::nn::{to_vec, Builder, Copied, Graph, Id};
 use crate::regs::{
-    covariance_loss, cw_mmd, l1, mse, rdm_reg, sac_reg, sigreg, smooth_l1, variance_loss,
+    axes_and_random_directions, covariance_loss, cw_mmd, l1, mse, predictive_isotropy, rdm_reg,
+    sac_reg, sigreg, smooth_l1, variance_loss,
 };
 use crate::train::Trainer;
 use burn::tensor::{activation, Tensor};
@@ -42,6 +43,13 @@ enum Regulariser {
     Divergence {
         weight: f64,
         eps: f64,
+    },
+    /// Predictive isotropy: a test of the predictions, not of the embeddings,
+    /// along the coordinate axes and fixed random directions.
+    Isotropy {
+        weight: f64,
+        cov: f64,
+        directions: Id,
     },
 }
 
@@ -91,6 +99,17 @@ impl SharedEncoder {
                 weight: p.num("reg_weight"),
                 eps: p.num("eps"),
             },
+            Variant::PiReg => {
+                // drawn once from the seed, not from the generator of the
+                // weights: the untrained network is that of LeJEPA
+                let d = s.d_model;
+                let table = axes_and_random_directions(d, s.sigreg_slices, s.seed);
+                Regulariser::Isotropy {
+                    weight: p.num("reg_weight"),
+                    cov: p.num("cov_weight"),
+                    directions: b.buffer("directions", &[d + s.sigreg_slices, d], table),
+                }
+            }
             _ => Regulariser::SigReg {
                 weight: s.sigreg_weight,
                 slices: s.sigreg_slices,
@@ -130,7 +149,7 @@ impl Version for SharedEncoder {
     fn loss(&self, g: &Graph, x: Tensor<3>, step: &mut Step) -> Loss {
         let out = self.net.forward(g, x.clone(), step.masks());
         self.update_statistics(g, &out.h_all);
-        let pred = mse(out.pred, self.scale_target(g, out.target).detach());
+        let pred = mse(out.pred.clone(), self.scale_target(g, out.target).detach());
         let per_token = out.h_all.clone().swap_dims(0, 1); // a group per position
         let mut total = match &self.reg {
             Regulariser::SigReg { weight, slices } => {
@@ -153,6 +172,16 @@ impl Version for SharedEncoder {
                 let [b, t, d] = out.h_all.dims();
                 pred.clone()
                     + sac_reg(g, out.h_all.clone().reshape([b * t, d]), *eps, step.rng) * *weight
+            }
+            Regulariser::Isotropy {
+                weight,
+                cov,
+                directions,
+            } => {
+                // the predictions of all hidden patches of the batch as one sample
+                let [rows, m, d] = out.pred.dims();
+                let all = out.pred.clone().reshape([rows * m, d]);
+                pred.clone() + predictive_isotropy(all, g.get(*directions), *cov) * *weight
             }
         };
         if let Some(rec) = self.net.reconstruction_loss(g, out.h_all, x) {

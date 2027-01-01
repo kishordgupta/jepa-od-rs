@@ -366,6 +366,21 @@ variants! {
     /// PhaseJEPA (arXiv:2612.26644): complex latents per channel; the
     /// predictor is a rotation by learned frequencies.
     PhaseJepa = "phasejepa",
+    /// Predictive isotropy (arXiv:2612.47036): LeJEPA with the test for a
+    /// standard Gaussian moved from the embeddings to the predictions.
+    PiReg = "pireg",
+    /// ATLAS (arXiv:2609.36333) without actions: LeWorldModel with WEMReg, a
+    /// Wasserstein distance to a Gaussian, and a term that keeps the pairwise
+    /// distances of the hidden layer of the per-patch encoder.
+    Atlas = "atlas",
+    /// L2WM (arXiv:2612.39633) without actions: the next embedding is the
+    /// present one plus an update of low rank whose directions depend on the
+    /// last states. No Transformer.
+    L2Wm = "l2wm",
+    /// Ananke-WM (arXiv:2612.43483) without actions: the embedding of a patch
+    /// is a set of points on hyperboloids, which a causal Transformer turns
+    /// and boosts in closed form. `d_model` must be a multiple of 4.
+    Ananke = "ananke",
 }
 
 impl Variant {
@@ -390,9 +405,9 @@ impl Variant {
     /// that hide patches, SC-JEPA and Stroke-JEPA.
     pub(crate) fn has_predictor(self) -> bool {
         use Variant::{
-            AdaJepa, ApJepa, CfJepa, Dpc, Hepa, Intact4Od, LeNepa, LeWm, LindJepa, LogCosh,
-            MidJepa, MigReg, MotionJepa, PhaseJepa, ReWm, Sadl, ScoreJepa, Straight, SubJepa,
-            SvReg, TdCare,
+            AdaJepa, Ananke, ApJepa, Atlas, CfJepa, Dpc, Hepa, Intact4Od, L2Wm, LeNepa, LeWm,
+            LindJepa, LogCosh, MidJepa, MigReg, MotionJepa, PhaseJepa, ReWm, Sadl, ScoreJepa,
+            Straight, SubJepa, SvReg, TdCare,
         };
         !matches!(
             self,
@@ -417,6 +432,9 @@ impl Variant {
                 | MigReg
                 | ApJepa
                 | PhaseJepa
+                | Atlas
+                | L2Wm
+                | Ananke
         )
     }
 
@@ -485,9 +503,9 @@ mod tests {
 
     #[test]
     fn variant_lists() {
-        assert_eq!(Variant::ALL.len(), 47);
+        assert_eq!(Variant::ALL.len(), 51);
         assert_eq!(Variant::stable().count(), 16);
-        assert_eq!(Variant::experimental().count(), 31);
+        assert_eq!(Variant::experimental().count(), 35);
         for (name, v) in Variant::ALL {
             assert_eq!(name.parse::<Variant>().unwrap(), *v);
             assert_eq!(serde_json::to_string(v).unwrap(), format!("{name:?}"));

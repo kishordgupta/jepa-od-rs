@@ -46,11 +46,15 @@ fn every_version_survives_storing() {
 /// Constants that are names, or that set the size of a part of the network.
 #[test]
 fn constants_of_a_version_survive_storing() {
-    let cases: [(Variant, &str, ParamValue); 4] = [
+    let cases: [(Variant, &str, ParamValue); 8] = [
         (Variant::Intact4Od, "pred_score", "action".into()),
         (Variant::PhaseJepa, "pred_score", "paper".into()),
         (Variant::Intact4Od, "head_width", 24.into()),
         (Variant::DecJepa, "dec_layers", 3.into()),
+        (Variant::L2Wm, "rank", 8.into()),
+        (Variant::L2Wm, "history", 5.into()),
+        (Variant::L2Wm, "n_op_heads", 2.into()),
+        (Variant::Ananke, "rollout", 2.into()),
     ];
     for (variant, name, value) in cases {
         let (d, bytes) = ts_bytes(TsJepaConfig {
@@ -212,6 +216,30 @@ fn lies_about_the_sizes() {
     });
     let twice = edit(&bytes, r#"\"score\":\"pred\""#, r#"\"score\":\"embed\""#);
     assert!(TsJepaOd::from_bytes(&twice).is_err());
+
+    // the constants of l2wm that set the sizes of its layers
+    let (_, bytes) = ts_bytes(TsJepaConfig {
+        epochs: 0,
+        variant: Variant::L2Wm,
+        variant_params: [
+            ("rank".to_string(), 8.into()),
+            ("history".to_string(), 2.into()),
+        ]
+        .into(),
+        ..small_ts()
+    });
+    for (from, to) in [
+        (r#"\"rank\":8.0"#, r#"\"rank\":80000.0"#),
+        (r#"\"rank\":8.0"#, r#"\"rank\":1e300"#),
+        (r#"\"rank\":8.0"#, r#"\"rank\":4.0"#),
+        (r#"\"rank\":8.0"#, r#"\"rank\":-8.0"#),
+        (r#"\"history\":2.0"#, r#"\"history\":2000000.0"#),
+        (r#"\"history\":2.0"#, r#"\"history\":3.0"#),
+        (r#"\"history\":2.0"#, r#"\"history\":0.0"#),
+    ] {
+        let damaged = edit(&bytes, from, to);
+        assert!(TsJepaOd::from_bytes(&damaged).is_err(), "{to} was accepted");
+    }
 }
 
 #[test]
